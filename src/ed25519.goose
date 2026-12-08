@@ -88,7 +88,7 @@ fn decompress(enc: const u8[:], ok: bool&) -> Point {
         }
     }
     let xb = x25519::to_bytes(x);
-    if (xb[0] & 1) as u64 != sign {
+    if (xb[0] & 1) != sign {
         if fequal(x, small(0)) { ok = false; }
         x = fsub(small(0), x);
     }
