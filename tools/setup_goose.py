@@ -29,11 +29,11 @@ def main():
         print("Goose comes from the pinned release; nothing to build.")
         return
     goose = BUILD / "goose"
+    if not SOURCE.exists():
+        run("git", "clone", "--depth", "1", "--branch", TAG, "https://github.com/aardappel/goose", SOURCE)
     if goose.exists():
         print(f"Goose already built at {goose}")
     else:
-        if not SOURCE.exists():
-            run("git", "clone", "--depth", "1", "--branch", TAG, "https://github.com/aardappel/goose", SOURCE)
         run("cmake", "-S", SOURCE, "-B", BUILD, "-DCMAKE_BUILD_TYPE=Release")
         run("cmake", "--build", BUILD, "--config", "Release", "-j", str(os.cpu_count() or 2))
     # The compiler finds its standard library and TinyCC headers in directories beside the executable.
