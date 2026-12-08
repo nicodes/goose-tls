@@ -20,3 +20,5 @@ import .src.der;
 import .src.mont;
 import .src.rsa;
 import .src.x509;
+import .src.p256;
+import .src.ed25519;
