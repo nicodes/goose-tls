@@ -37,10 +37,11 @@ description = "Build the library entry point and a native self-check program, th
 run = "python tools/build.py"
 
 [tasks.test]
-description = "Run formatting, unit and documentation checks"
+description = "Run formatting, unit, security and documentation checks"
 run = [
     { task = "test:lint" },
     { task = "test:unit" },
+    { task = "test:security" },
     { task = "test:docs" },
 ]
 
@@ -54,6 +55,14 @@ run = [
 [tasks."test:unit"]
 description = "Run the unit tests"
 run = "python tools/run_tests.py unit"
+
+[tasks."test:security"]
+description = "Run the secret-code lint, the dudect timing checks with a leaky control, and the per-compiler assembly audit"
+run = [
+    "python tools/lint_secret.py",
+    "python tools/timing.py",
+    "python tools/asm_audit.py",
+]
 
 [tasks."test:docs"]
 description = "Build the documentation site and check its links and API outline"
