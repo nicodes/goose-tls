@@ -1,3 +1,5 @@
+<!-- Generated from private documentation source. Do not edit directly. Source SHA256: 0ed6ba15f0475c1229821623b84d6c2c5b3ba019ffc275978319c0f6dd985399 -->
+
 # goose-tls
 
 goose-tls is TLS for [Goose](https://github.com/aardappel/goose), written entirely in Goose: no C source and no operating-system cryptography. Its shape follows Rust's `rustls`: a protocol core that never touches the network, with the cryptography behind a narrow provider interface.
@@ -31,7 +33,7 @@ fn main() {
 }
 ```
 
-The client speaks TLS 1.3 with ChaCha20-Poly1305 and AES-128-GCM, X25519 key exchange, key updates, ALPN and close notify. The server's certificate chain is verified by default against Mozilla's bundled roots (and any you add with `client_add_trust_anchor`): signatures (RSA, ECDSA P-256 and P-384, Ed25519), dates against `Config.now`, CA constraints, extended key usage and the server name, then the CertificateVerify signature. Not supported: name constraints, revocation, RSA-PSS and P-521 certificate signatures, IPv6 address names and client certificates. `insecure_skip_certificate_verification` exists for tests only.
+The client speaks TLS 1.3 with ChaCha20-Poly1305 and AES-128-GCM, X25519 key exchange, key updates, ALPN and close notify. The server's certificate chain is verified by default against Mozilla's bundled roots (and any you add with `client_add_trust_anchor`): signatures (RSA, ECDSA P-256 and P-384, Ed25519), dates against `Config.now`, CA constraints, extended key usage and the server name, then the CertificateVerify signature. Not supported: name constraints, revocation, RSA-PSS, SHA-1 and P-521 certificate signatures, IPv6 address names and client certificates. Four of the 113 bundled roots (three signed with SHA-1, one with P-521) cannot be verified, so chains through them fail. With Aukio, use [aukio-goose-tls](https://github.com/nicodes/aukio-goose-tls). `insecure_skip_certificate_verification` exists for tests only.
 
 Pin a commit or tag for reproducible builds. Documentation: https://nicodes.github.io/goose-tls/
 
