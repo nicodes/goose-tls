@@ -306,6 +306,12 @@ fn buffers_test() {
     tls::write_tls(with_alpn, hello);
     check("an ALPN list gives the extension", has_extension(hello, 16));
     check("recv_done refuses a bad count", !tls::ok(tls::recv_done(a, 9000)));
+    // A failed connection is reusable after client_reset and behaves like a fresh one.
+    check("garbage fails the connection", !tls::ok(tls::read_tls(a, "HTTP/1.1 400 Bad Request\r\n\r\n")) && tls::is_failed(a));
+    tls::client_reset(a);
+    check("reset clears the failure", !tls::is_failed(a) && tls::is_handshaking(a) && tls::send_prepare(a) == 0);
+    check("client_init after reset", tls::ok(tls::client_init(a, plain, "example.test", rnd)));
+    check("the reset connection sends the same ClientHello", drain_sent(a) == by_write);
 }
 
 // True when the ClientHello record carries extension `want`.

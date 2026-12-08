@@ -560,6 +560,42 @@ fn read_tls(c: ClientConnection&, data: const u8[:]) -> Error {
     return Error {};
 }
 
+/// Returns the connection to the state of a fresh `ClientConnection { .. }` and wipes its secrets and buffers, so one
+/// variable can serve successive connections (a connection owner cannot be assigned as a whole). Call client_init
+/// again to start the next connection.
+fn client_reset(c: ClientConnection&) {
+    c.config = Config {};
+    c.server_name.clear();
+    c.state = DetailState.WaitServerHello;
+    c.suite = 0;
+    c.inbuf.clear();
+    c.hs_buf.clear();
+    c.outbuf.clear();
+    c.app_in.clear();
+    c.transcript = sha256::init();
+    c.client_random = [0; 32];
+    c.session_id.clear();
+    c.kx_secret = [0; 32];
+    c.handshake_secret = [0; 32];
+    c.client_hs_secret = [0; 32];
+    c.server_hs_secret = [0; 32];
+    c.client_ap_secret = [0; 32];
+    c.server_ap_secret = [0; 32];
+    c.resumption_master = [0; 32];
+    c.read_keys = DetailKeys {};
+    c.write_keys = DetailKeys {};
+    c.peer_certs.clear();
+    c.extra_roots.clear();
+    c.verify_scheme = 0;
+    c.verify_sig.clear();
+    c.verify_hash = [0; 32];
+    c.alpn_selected.clear();
+    c.peer_closed_notify = false;
+    c.error = Error {};
+    c.rx = [0; 8192];
+    c.tx = [0; 8192];
+}
+
 /// A buffer inside the connection for a transport to receive into: read the peer's bytes straight into it, then call
 /// recv_done with the number of bytes received. It saves the transport a buffer of its own, which an Aukio task
 /// cannot keep across a wait.
