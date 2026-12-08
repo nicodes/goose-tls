@@ -1,0 +1,60 @@
+min_version = "2026.11.7"
+
+[tools]
+"github:aardappel/goose" = "2026.4"
+python = "3.13.11"
+
+[settings]
+lockfile = true
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64", "windows-x64"]
+task.run_auto_install = false
+
+[env]
+GOOSE_HOME = "{{config_root}}/.artifacts/goose"
+PYTHONUTF8 = "1"
+PYTHONDONTWRITEBYTECODE = "1"
+_.path = ["{{config_root}}/.artifacts/goose-build"]
+
+[tasks.help]
+description = "List the implemented tasks"
+run = "mise tasks ls"
+
+[tasks.setup]
+description = "Install the pinned Goose compiler and Python (Goose is built from its release tag on Linux arm64)"
+shell = "bash -c"
+run = '''
+set -euo pipefail
+if [[ "$(uname -s)-$(uname -m)" == Linux-aarch64 ]]; then
+  mise install --locked python
+else
+  mise install --locked
+fi
+"$(mise which python)" tools/setup_goose.py
+'''
+
+[tasks.build]
+description = "Build the library entry point and a native self-check program, then run it"
+run = "python tools/build.py"
+
+[tasks.test]
+description = "Run formatting, unit and documentation checks"
+run = [
+    { task = "test:lint" },
+    { task = "test:unit" },
+    { task = "test:docs" },
+]
+
+[tasks."test:lint"]
+description = "Check Goose formatting and the library entry point"
+run = [
+    "goose format --check .",
+    "goose check --offline tls.goose",
+]
+
+[tasks."test:unit"]
+description = "Run the unit tests"
+run = "python tools/run_tests.py unit"
+
+[tasks."test:docs"]
+description = "Build the documentation site and check its links and API outline"
+run = "python tools/build_docs.py --check"
