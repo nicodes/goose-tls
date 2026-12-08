@@ -1,10 +1,12 @@
 """Per-compiler assembly audit of the secret-handling functions.
 
 Emits the program's C with Goose, compiles it to assembly with inlining off (so every function has a symbol), and
-counts conditional jumps and conditional moves in each secret function. Each function has an allowance in
-tools/asm_allow.json, the number of conditional jumps that data-independent code needs, such as loop back-edges and
-branches on public lengths. A count above the allowance fails the audit; so does any conditional move in a function
-whose allowance says "no_cmov". Raising an allowance needs a reviewed reason in the commit message.
+counts conditional jumps and conditional moves in each secret function. A conditional jump back to an earlier label is
+a loop back-edge (every loop here runs a public number of times); a forward one is a branch. Each function has an
+allowance in tools/asm_allow.json: "forward", the forward branches that data-independent code needs (branches on
+public lengths and positions), and "jumps", a cap on all conditional jumps. Exceeding either fails the audit; so does
+any conditional move in a function whose allowance says "no_cmov". Raising an allowance needs a reviewed reason in the
+commit message.
 
     python tools/asm_audit.py [--cc COMPILER ...] [--report]
 """
@@ -23,7 +25,8 @@ SOURCE = ROOT / "tools" / "timing" / "dudect.goose"
 ALLOW = json.loads((ROOT / "tools" / "asm_allow.json").read_text(encoding="utf-8"))
 SECRET = re.compile(r"^_?(?P<name>(?:x25519|poly1305|chacha|aead|aes_gcm)_[A-Za-z0-9_]*?)(?:_g\d+(?:_\d+)?)?:?$")
 LOCAL_LABEL = re.compile(r"^(?:\.?L[\w$.]+|\$LN[\w$@]+|\$LL[\w$@]+|\$[\w$@]+):")
-COND_JUMP = re.compile(r"^\s*(?:j(?!mp\b)[a-z]+|b\.[a-z]+|cbn?z|tbn?z|b(?:eq|ne|lt|le|gt|ge|cs|cc|hi|ls|mi|pl)\b)\s")
+COND_JUMP = re.compile(r"^\s*(?:j(?!mp\b)[a-z]+|b\.[a-z]+|cbn?z|tbn?z|b(?:eq|ne|lt|le|gt|ge|cs|cc|hi|ls|mi|pl)\b)\s+(?P<rest>.*)$")
+SUFFIX = re.compile(r"(?:\.(?:isra|constprop|part|cold|lto_priv|localalias)(?:\.\d+)?)+$")
 COND_MOVE = re.compile(r"^\s*(?:cmov[a-z]+|csel|csinc|csinv|csneg|fcsel)\s")
 
 
@@ -53,7 +56,7 @@ def functions(asm):
 
 
 def stem(symbol):
-    m = SECRET.match(symbol)
+    m = SECRET.match(SUFFIX.sub("", symbol))
     return m.group("name") if m else None
 
 
@@ -76,22 +79,38 @@ def audit(cc, c_file, report):
         key = stem(symbol)
         if key is None:
             continue
-        jumps = sum(1 for line in body if COND_JUMP.match(line))
+        labels = {}
+        for index, line in enumerate(body):
+            label = re.match(r"^([A-Za-z_.$][\w$.@]*):", line)
+            if label:
+                labels[label.group(1)] = index
+        jumps = forward = 0
+        for index, line in enumerate(body):
+            m = COND_JUMP.match(line)
+            if not m:
+                continue
+            jumps += 1
+            target = re.split(r"[\s,]+", m.group("rest").strip())[-1]
+            if labels.get(target, len(body)) >= index:
+                forward += 1
         moves = sum(1 for line in body if COND_MOVE.match(line))
-        seen.setdefault(key, [0, 0])
-        seen[key][0] = max(seen[key][0], jumps)
-        seen[key][1] = max(seen[key][1], moves)
-    for key, (jumps, moves) in sorted(seen.items()):
+        counts = seen.setdefault(key, [0, 0, 0])
+        counts[0] = max(counts[0], jumps)
+        counts[1] = max(counts[1], forward)
+        counts[2] = max(counts[2], moves)
+    for key, (jumps, forward, moves) in sorted(seen.items()):
         rule = ALLOW.get(key)
         status = "ok"
         if rule is None:
             status = "NOT ALLOW-LISTED"
+        elif forward > rule["forward"]:
+            status = f"TOO MANY FORWARD BRANCHES (allowed {rule['forward']})"
         elif jumps > rule["jumps"]:
             status = f"TOO MANY JUMPS (allowed {rule['jumps']})"
         elif moves > 0 and rule.get("no_cmov", False):
             status = "CONDITIONAL MOVE"
         if report or status != "ok":
-            print(f"  {key}: {jumps} conditional jumps, {moves} conditional moves: {status}")
+            print(f"  {key}: {jumps} conditional jumps ({forward} forward), {moves} conditional moves: {status}")
         if status != "ok":
             failures.append(key)
     for key in ALLOW:
@@ -104,7 +123,7 @@ def audit(cc, c_file, report):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cc", action="append", help="C compiler to audit with (default: every one found)")
-    parser.add_argument("--report", action="store_true")
+    parser.add_argument("--report", action="store_true", default=True)
     args = parser.parse_args()
     compilers = args.cc or [c for c in ("gcc", "clang", "cl") if shutil.which(c)] or [shutil.which("cc") or "cc"]
     with tempfile.TemporaryDirectory(prefix="goose-tls-c-") as scratch:

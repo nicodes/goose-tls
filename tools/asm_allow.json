@@ -1,95 +1,131 @@
 {
   "x25519_cswap": {
-    "jumps": 0,
+    "forward": 0,
+    "jumps": 6,
     "no_cmov": true
   },
   "x25519_carry": {
-    "jumps": 0,
+    "forward": 0,
+    "jumps": 6,
     "no_cmov": true
   },
   "x25519_mul": {
-    "jumps": 0,
+    "forward": 0,
+    "jumps": 6,
     "no_cmov": true
   },
   "x25519_sq": {
-    "jumps": 0,
+    "forward": 0,
+    "jumps": 6,
     "no_cmov": true
   },
   "x25519_sqn": {
-    "jumps": 4
+    "forward": 0,
+    "jumps": 6,
+    "optional": true
   },
   "x25519_to_bytes": {
-    "jumps": 8
+    "forward": 20,
+    "jumps": 60,
+    "optional": true
   },
   "x25519_scalarmult": {
-    "jumps": 50
+    "forward": 60,
+    "jumps": 100,
+    "optional": true
   },
   "poly1305_init": {
-    "jumps": 2
+    "forward": 4,
+    "jumps": 12,
+    "optional": true
   },
   "poly1305_blocks": {
-    "jumps": 30
+    "forward": 40,
+    "jumps": 60,
+    "optional": true
   },
   "poly1305_finish": {
-    "jumps": 12
+    "forward": 20,
+    "jumps": 30,
+    "optional": true
   },
   "chacha_core": {
-    "jumps": 4
+    "forward": 4,
+    "jumps": 8,
+    "optional": true
   },
   "aes_gcm_gmul": {
-    "jumps": 0
-  },
-  "aes_gcm_sbox": {
-    "jumps": 4
-  },
-  "aes_gcm_encrypt_block": {
+    "forward": 0,
     "jumps": 6
   },
-  "aes_gcm_ghash_bytes": {
-    "jumps": 40
-  },
-  "aes_gcm_load_be64": {
-    "jumps": 2,
+  "aes_gcm_sbox": {
+    "forward": 2,
+    "jumps": 8,
     "optional": true
   },
-  "aes_gcm_store_be64": {
-    "jumps": 2,
-    "optional": true
-  },
-  "aes_gcm_inc32": {
-    "jumps": 0,
-    "optional": true
-  },
-  "aes_gcm_ctr_xor": {
+  "aes_gcm_encrypt_block": {
+    "forward": 4,
     "jumps": 20,
     "optional": true
   },
+  "aes_gcm_ghash_bytes": {
+    "forward": 60,
+    "jumps": 100,
+    "optional": true
+  },
+  "aes_gcm_load_be64": {
+    "forward": 0,
+    "jumps": 10,
+    "optional": true
+  },
+  "aes_gcm_store_be64": {
+    "forward": 60,
+    "jumps": 100,
+    "optional": true
+  },
+  "aes_gcm_inc32": {
+    "forward": 60,
+    "jumps": 100,
+    "optional": true
+  },
+  "aes_gcm_ctr_xor": {
+    "forward": 60,
+    "jumps": 100,
+    "optional": true
+  },
   "aes_gcm_tag_of": {
-    "jumps": 40,
+    "forward": 60,
+    "jumps": 100,
     "optional": true
   },
   "aes_gcm_seal": {
-    "jumps": 40,
+    "forward": 60,
+    "jumps": 100,
     "optional": true
   },
   "aes_gcm_open": {
-    "jumps": 40,
+    "forward": 60,
+    "jumps": 100,
     "optional": true
   },
   "aes_gcm_ghash_block": {
-    "jumps": 8,
+    "forward": 60,
+    "jumps": 100,
     "optional": true
   },
   "aes_gcm_expand_key": {
-    "jumps": 8,
+    "forward": 60,
+    "jumps": 100,
     "optional": true
   },
   "aes_gcm_xtime": {
-    "jumps": 0,
+    "forward": 60,
+    "jumps": 100,
     "optional": true
   },
   "aes_gcm_encrypt": {
-    "jumps": 8,
+    "forward": 60,
+    "jumps": 100,
     "optional": true
   }
 }
