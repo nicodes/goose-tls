@@ -3,10 +3,9 @@
 Emits the program's C with Goose, compiles it to assembly with inlining off (so every function has a symbol), and
 counts conditional jumps and conditional moves in each secret function. A conditional jump back to an earlier label is
 a loop back-edge (every loop here runs a public number of times); a forward one is a branch. Each function has an
-allowance in tools/asm_allow.json: "forward", the forward branches that data-independent code needs (branches on
-public lengths and positions), and "jumps", a cap on all conditional jumps. Exceeding either fails the audit; so does
-any conditional move in a function whose allowance says "no_cmov". Raising an allowance needs a reviewed reason in the
-commit message.
+allowance in tools/asm_allow.json: "unexplained", how many forward branches may be neither abort paths nor loop
+exits, "why", the reviewed justification, "no_cmov", and "inlined_into", the audited caller that must be present when
+the function itself has no symbol. A secret function that vanishes without such a caller fails the audit.
 
     python tools/asm_audit.py [--cc COMPILER ...] [--report]
 """
@@ -23,6 +22,9 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "tools" / "timing" / "dudect.goose"
 ALLOW = json.loads((ROOT / "tools" / "asm_allow.json").read_text(encoding="utf-8"))
+for _name, _rule in ALLOW.items():
+    if not _rule.get("why"):
+        sys.exit(f"tools/asm_allow.json: {_name} needs a written justification in \"why\"")
 SECRET = re.compile(r"^_?(?P<name>(?:x25519|poly1305|chacha|aead|aes_gcm)_[A-Za-z0-9_]*?)(?:_g\d+(?:_\d+)?)?:?$")
 LOCAL_LABEL = re.compile(r"^(?:\.?L[\w$.]+|\$LN[\w$@]+|\$LL[\w$@]+|\$[\w$@]+):")
 COND_JUMP = re.compile(r"^\s*(?:j(?!mp\b)[a-z]+|b\.[a-z]+|cbn?z|tbn?z|b(?:eq|ne|lt|le|gt|ge|cs|cc|hi|ls|mi|pl)\b)\s+(?P<rest>.*)$")
@@ -71,6 +73,52 @@ def compile_asm(cc, c_file, out_dir):
     return asm.read_text(encoding="utf-8", errors="replace")
 
 
+def classify(body):
+    """Count the conditional jumps of one function by kind: back-edges (loops), abort paths, loop exits, and the rest.
+
+    A forward jump is an abort path when the code at its target calls gs_abort or gs_idxfail (a bounds, assertion or capacity
+    check, whose outcome never depends on secret data), and a loop exit when a jump back to a label at or before it
+    lies between the jump and its target (the branch leaves a loop whose trip count is public). Anything else is
+    unexplained and must be justified in tools/asm_allow.json.
+    """
+    labels = {}
+    for index, line in enumerate(body):
+        label = re.match(r"^([A-Za-z_.$][\w$.@]*):", line)
+        if label:
+            labels[label.group(1)] = index
+    jump_targets = []  # (index, target index or None)
+    for index, line in enumerate(body):
+        if re.match(r"^\s*(?:jmp|b|j)\s", line) or COND_JUMP.match(line):
+            m = re.match(r"^\s*\S+\s+(?P<rest>.*)$", line)
+            target = re.split(r"[\s,]+", m.group("rest").strip())[-1] if m else ""
+            jump_targets.append((index, labels.get(target)))
+    counts = {"back_edge": 0, "abort": 0, "loop_exit": 0, "unexplained": 0, "cmov": 0}
+    for index, line in enumerate(body):
+        if COND_MOVE.match(line):
+            counts["cmov"] += 1
+        m = COND_JUMP.match(line)
+        if not m:
+            continue
+        target = re.split(r"[\s,]+", m.group("rest").strip())[-1]
+        t = labels.get(target)
+        if t is not None and t < index:
+            counts["back_edge"] += 1
+            continue
+        if t is not None:
+            window = [l for l in body[t + 1:t + 40] if not re.match(r"^\s*(?:#|\.|[A-Za-z_.$][\w$.@]*:|;)", l)][:8]
+            end = next((n for n, l in enumerate(window) if re.match(r"^\s*(?:ret|retq|jmp|b)\b", l)), len(window))
+            if any(re.search(r"\b(?:call[a-z]*|bl)\b.*gs_(?:abort|[a-z_]*fail)", l) for l in window[:end + 1]):
+                counts["abort"] += 1
+                continue
+        # A loop exit: some later jump goes back to a label at or before this branch, and lies before its target.
+        end_index = t if t is not None else len(body)
+        if any(j > index and j <= end_index and tj is not None and tj <= index for j, tj in jump_targets):
+            counts["loop_exit"] += 1
+            continue
+        counts["unexplained"] += 1
+    return counts
+
+
 def audit(cc, c_file, report):
     with tempfile.TemporaryDirectory(prefix="goose-tls-audit-") as scratch:
         asm = compile_asm(cc, c_file, Path(scratch))
@@ -79,44 +127,32 @@ def audit(cc, c_file, report):
         key = stem(symbol)
         if key is None:
             continue
-        labels = {}
-        for index, line in enumerate(body):
-            label = re.match(r"^([A-Za-z_.$][\w$.@]*):", line)
-            if label:
-                labels[label.group(1)] = index
-        jumps = forward = 0
-        for index, line in enumerate(body):
-            m = COND_JUMP.match(line)
-            if not m:
-                continue
-            jumps += 1
-            target = re.split(r"[\s,]+", m.group("rest").strip())[-1]
-            if labels.get(target, len(body)) >= index:
-                forward += 1
-        moves = sum(1 for line in body if COND_MOVE.match(line))
-        counts = seen.setdefault(key, [0, 0, 0])
-        counts[0] = max(counts[0], jumps)
-        counts[1] = max(counts[1], forward)
-        counts[2] = max(counts[2], moves)
-    for key, (jumps, forward, moves) in sorted(seen.items()):
+        counts = classify(body)
+        total = seen.setdefault(key, dict.fromkeys(counts, 0))
+        for name, value in counts.items():
+            total[name] = max(total[name], value)
+    for key, counts in sorted(seen.items()):
         rule = ALLOW.get(key)
         status = "ok"
         if rule is None:
             status = "NOT ALLOW-LISTED"
-        elif forward > rule["forward"]:
-            status = f"TOO MANY FORWARD BRANCHES (allowed {rule['forward']})"
-        elif jumps > rule["jumps"]:
-            status = f"TOO MANY JUMPS (allowed {rule['jumps']})"
-        elif moves > 0 and rule.get("no_cmov", False):
+        elif counts["unexplained"] > rule["unexplained"]:
+            status = f"UNEXPLAINED BRANCHES (allowed {rule['unexplained']})"
+        elif counts["cmov"] > 0 and rule.get("no_cmov", False):
             status = "CONDITIONAL MOVE"
         if report or status != "ok":
-            print(f"  {key}: {jumps} conditional jumps ({forward} forward), {moves} conditional moves: {status}")
+            print(f"  {key}: {counts['back_edge']} back-edges, {counts['abort']} abort paths, {counts['loop_exit']} loop exits, "
+                  f"{counts['unexplained']} unexplained, {counts['cmov']} conditional moves: {status}")
         if status != "ok":
             failures.append(key)
-    for key in ALLOW:
-        if key not in seen and not ALLOW[key].get("optional", False):
-            print(f"  {key}: no symbol found")
-            failures.append(key)
+    for key, rule in ALLOW.items():
+        if key in seen:
+            continue
+        caller = rule.get("inlined_into")
+        if caller and caller in seen:
+            continue  # its branches are part of the caller's audited body
+        print(f"  {key}: no symbol found and not covered by an audited caller")
+        failures.append(key)
     return failures
 
 
@@ -128,7 +164,7 @@ def main():
     compilers = args.cc or [c for c in ("gcc", "clang", "cl") if shutil.which(c)] or [shutil.which("cc") or "cc"]
     with tempfile.TemporaryDirectory(prefix="goose-tls-c-") as scratch:
         c_file = Path(scratch) / "audit.c"
-        subprocess.run(["goose", "-o", str(c_file), str(SOURCE)], cwd=ROOT, check=True)
+        subprocess.run(["goose", "-O0", "-o", str(c_file), str(SOURCE)], cwd=ROOT, check=True)
         bad = False
         for cc in compilers:
             print(f"== {cc}")

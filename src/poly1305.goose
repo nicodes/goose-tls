@@ -86,6 +86,11 @@ fn finish(st: State&) -> u8[16] {
         while j < 16 { st.buf[j] = 0; j++; }
         blocks(st, st.buf, 0, 1, 0);
     }
+    return reduce(st);
+}
+
+// The branch-free end of Poly1305: full reduction of h modulo 2^130 - 5, then h + pad mod 2^128.
+fn reduce(st: State&) -> u8[16] {
     var h0 = st.h[0]; var h1 = st.h[1]; var h2 = st.h[2]; var h3 = st.h[3]; var h4 = st.h[4];
     var c = h1 >> 26; h1 &= M;
     h2 += c; c = h2 >> 26; h2 &= M;

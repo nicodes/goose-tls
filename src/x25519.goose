@@ -152,6 +152,12 @@ fn scalarmult(scalar: const u8[:], point: const u8[:]) -> u8[32] {
     k[31] &= 127;
     k[31] |= 64;
     let x1 = from_bytes(point);
+    let r = ladder(k, x1);
+    return to_bytes(mul(r[0], invert(r[1])));
+}
+
+// The Montgomery ladder over the clamped scalar k: the secret-handling core. Returns [x2, z2].
+fn ladder(k: const u8[:], x1: Fe) -> Fe[2] {
     var x2: Fe = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     var z2: Fe = [0; 10];
     var x3 = x1;
@@ -181,7 +187,10 @@ fn scalarmult(scalar: const u8[:], point: const u8[:]) -> u8[32] {
     }
     cswap(x2, x3, swap);
     cswap(z2, z3, swap);
-    return to_bytes(mul(x2, invert(z2)));
+    var out: Fe[2] = [[0; 10], [0; 10]];
+    out[0] = x2;
+    out[1] = z2;
+    return out;
 }
 
 /// X25519 public key for a 32-byte secret scalar.
