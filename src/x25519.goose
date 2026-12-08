@@ -52,11 +52,10 @@ fn mul121665(f: Fe) -> Fe {
                  f[5] * 121665, f[6] * 121665, f[7] * 121665, f[8] * 121665, f[9] * 121665);
 }
 
-// Swaps f and g when swap is 1, and leaves them when it is 0, with no branch.
-fn cswap(f: Fe&, g: Fe&, swap: u64) {
-    // Broadcast the low bit with an arithmetic shift: gcc recognises `0 - swap` ANDed with a difference as a select and
-    // emits cmov on x86, which this form avoids (see tools/asm_allow.json).
-    let mask: u64 = (((swap << 63) as! i64) >> 63) as! u64;
+// Swaps f and g when mask is all ones, and leaves them when it is zero, with no branch.
+fn cswap(f: Fe&, g: Fe&, mask: u64) {
+    // `mask` is 0 or all ones, built by the caller: a callee that is handed the 0/1 bit lets gcc's interprocedural range
+    // analysis rewrite the XOR-and-mask as a select and emit cmov (seen on mingw gcc); an all-ones mask has no useful range.
     for i in 10 {
         let x = mask & (f[i] ^ g[i]);
         f[i] ^= x;
@@ -169,8 +168,8 @@ fn ladder(k: const u8[:], x1: Fe) -> Fe[2] {
     while t >= 0 {
         let kt: u64 = (k[t >> 3] >> (t & 7)) & 1;
         swap ^= kt;
-        cswap(x2, x3, swap);
-        cswap(z2, z3, swap);
+        cswap(x2, x3, 0 - swap);
+        cswap(z2, z3, 0 - swap);
         swap = kt;
         let a = add(x2, z2);
         let aa = sq(a);
@@ -187,8 +186,8 @@ fn ladder(k: const u8[:], x1: Fe) -> Fe[2] {
         z2 = mul(e, add(aa, mul121665(e)));
         t--;
     }
-    cswap(x2, x3, swap);
-    cswap(z2, z3, swap);
+    cswap(x2, x3, 0 - swap);
+    cswap(z2, z3, 0 - swap);
     var out: Fe[2] = [[0; 10], [0; 10]];
     out[0] = x2;
     out[1] = z2;

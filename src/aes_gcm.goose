@@ -12,8 +12,8 @@ fn gmul(a0: u32, b0: u32) -> u32 {
     var b = b0;
     var r: u32 = 0;
     for i in 8 {
-        r ^= a & (0 - (b & 1));
-        a = ((a << 1) ^ (0x1b & (0 - ((a >> 7) & 1)))) & 0xff;
+        r ^= a * (b & 1);
+        a = ((a << 1) ^ (0x1b * ((a >> 7) & 1))) & 0xff;
         b >>= 1;
     }
     return r;
@@ -29,7 +29,7 @@ fn sbox(x: u32) -> u32 {
     return s ^ 0x63;
 }
 
-fn xtime(a: u32) -> u32 { return ((a << 1) ^ (0x1b & (0 - ((a >> 7) & 1)))) & 0xff; }
+fn xtime(a: u32) -> u32 { return ((a << 1) ^ (0x1b * ((a >> 7) & 1))) & 0xff; }
 
 // Round keys: 11 x 16 bytes.
 fn expand_key(key: const u8[:]) -> u8[176] {
