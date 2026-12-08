@@ -1,5 +1,3 @@
-<!-- Generated from private documentation source. Do not edit directly. Source SHA256: 956464d014bdb4fb52c949f685a35a768e3d89e1f6a940178d9f03a14bd77819 -->
-
 # goose-tls
 
 goose-tls is TLS for [Goose](https://github.com/aardappel/goose), written entirely in Goose: no C source and no operating-system cryptography. Its shape follows Rust's `rustls`: a protocol core that never touches the network, with the cryptography behind a narrow provider interface.
@@ -8,15 +6,30 @@ goose-tls is pre-release (v0) and has not been externally audited. Do not rely o
 
 ## Use
 
-Import the library at a git ref in your program's root file:
+Import the library at a git ref in your program's root file, then drive a `ClientConnection` with your own transport (a socket, an Aukio stream, an in-memory pipe). goose-tls never touches the network, and the caller supplies 64 random bytes from a secure source.
 
 ```goose
 import tls from "nicodes/goose-tls@main";
 
 fn main() {
-    print(tls::version());
+    var random: u8[64] = [0; 64];   // fill from the operating system's random source
+    var conn = tls::ClientConnection { .. };
+    let started = tls::client_init(conn, tls::config_default(), "example.com", random);
+    assert(tls::ok(started));
+
+    var outgoing: u8[>..] = [];
+    var incoming: u8[>..] = [];
+    while tls::is_handshaking(conn) {
+        outgoing.clear();
+        tls::write_tls(conn, outgoing);      // bytes to send
+        // ... send `outgoing`, then receive into `incoming` ...
+        tls::read_tls(conn, incoming);       // bytes received
+    }
+    tls::write_plaintext(conn, "hello");     // application data
 }
 ```
+
+The client speaks TLS 1.3 with ChaCha20-Poly1305 and AES-128-GCM, X25519 key exchange, key updates, ALPN and close notify. Certificate parsing and RSA signature verification are implemented; chain building and the bundled roots are still in progress, so the default configuration refuses to complete a handshake (`CertificateNotVerified`) rather than skip verification. `insecure_skip_certificate_verification` exists for tests only.
 
 Pin a commit or tag for reproducible builds. Documentation: https://nicodes.github.io/goose-tls/
 
