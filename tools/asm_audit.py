@@ -4,7 +4,8 @@ Emits the program's C with Goose, compiles it to assembly with inlining off (so 
 counts conditional jumps and conditional moves in each secret function. A conditional jump back to an earlier label is
 a loop back-edge (every loop here runs a public number of times); a forward one is a branch. Each function has an
 allowance in tools/asm_allow.json: "unexplained", how many forward branches may be neither abort paths nor loop
-exits, "why", the reviewed justification, "no_cmov", and "inlined_into", the audited caller that must be present when
+exits, "max_cmov", how many conditional moves are allowed (both may be a number or a map from "system-machine/compiler",
+"compiler" or "*" to a number, exact per target), "why", the reviewed justification with the real instructions, and "inlined_into", the audited caller that must be present when
 the function itself has no symbol. A secret function that vanishes without such a caller fails the audit.
 
     python tools/asm_audit.py [--cc COMPILER ...] [--report]
