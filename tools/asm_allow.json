@@ -64,9 +64,10 @@
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "aes_gcm_store_be64": {
+    "max_cmov": 1,
     "no_cmov": true,
     "unexplained": 6,
-    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
+    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes). One arm64 csel is the lowered public-index select (index is a public offset); not per-limb and not secret-selected."
   },
   "aes_gcm_tag_of": {
     "no_cmov": true,
@@ -169,9 +170,10 @@
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "x25519_load64": {
+    "max_cmov": 1,
     "no_cmov": true,
     "unexplained": 7,
-    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
+    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes). One arm64 csel is the lowered public-index select (index is a public offset); not per-limb and not secret-selected."
   },
   "x25519_mul": {
     "no_cmov": true,
