@@ -31,6 +31,8 @@ jobs:
           version: "2026.11.7"
           cache: false
           install: false
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        if: runner.os == 'Windows'
       - run: mise run setup
       - run: mise run build
       - run: mise run test

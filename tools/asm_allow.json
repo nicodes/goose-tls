@@ -1,0 +1,13 @@
+{
+  "x25519_cswap": {"jumps": 0, "no_cmov": true},
+  "x25519_carry": {"jumps": 0, "no_cmov": true},
+  "x25519_mul": {"jumps": 0, "no_cmov": true},
+  "x25519_sq": {"jumps": 0, "no_cmov": true},
+  "x25519_sqn": {"jumps": 4},
+  "x25519_to_bytes": {"jumps": 8},
+  "x25519_scalarmult": {"jumps": 50},
+  "poly1305_init": {"jumps": 2},
+  "poly1305_blocks": {"jumps": 30},
+  "poly1305_finish": {"jumps": 12},
+  "chacha_core": {"jumps": 4}
+}

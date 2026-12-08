@@ -15,6 +15,25 @@
 <p>Generated from the <code>///</code> comments in the source.</p>
 <h2><code>tls.goose</code></h2>
 <div class="api-item" id="tls-version"><code>fn version() -&gt; const u8[:] { return &quot;0.0.0&quot;; }</code><p>The library version. goose-tls stays v0 until its owner decides otherwise.</p></div>
+<h2><code>src/aead.goose</code></h2>
+<div class="api-item" id="src-aead-ct_eq"><code>fn ct_eq(a: const u8[:], b: const u8[:]) -&gt; u64</code><p>Constant-time equality: 1 when a and b are equal, 0 otherwise.</p></div>
+<div class="api-item" id="src-aead-seal"><code>fn seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], pt: const u8[:], ct: u8[:]) -&gt; u8[16]</code><p>AEAD_CHACHA20_POLY1305 encryption (RFC 8439): writes the ciphertext into ct and returns the 16-byte tag.</p></div>
+<div class="api-item" id="src-aead-open"><code>fn open(key: const u8[:], nonce: const u8[:], aad: const u8[:], ct: const u8[:], tg: const u8[:], pt: u8[:]) -&gt; bool</code><p>AEAD_CHACHA20_POLY1305 decryption: checks the tag in constant time, then writes the plaintext; false leaves pt unwritten.</p></div>
+<h2><code>src/chacha.goose</code></h2>
+<div class="api-item" id="src-chacha-xor"><code>fn xor(key: const u8[:], counter: u32, nonce: const u8[:], inp: const u8[:], out: u8[:])</code><p>ChaCha20 stream cipher (RFC 8439): XORs the keystream, from the given block counter, into out.</p></div>
+<h2><code>src/poly1305.goose</code></h2>
+<div class="api-item" id="src-poly1305-mac"><code>fn mac(key: const u8[:], m: const u8[:]) -&gt; u8[16]</code><p>Poly1305 one-time authenticator (RFC 8439) of msg under a 32-byte key.</p></div>
+<h2><code>src/sha256.goose</code></h2>
+<div class="api-item" id="src-sha256-init"><code>fn init() -&gt; State</code><p>Starts an incremental SHA-256 computation.</p></div>
+<div class="api-item" id="src-sha256-update"><code>fn update(s: State&amp;, data: const u8[:])</code><p>Feeds more bytes into an incremental SHA-256 computation.</p></div>
+<div class="api-item" id="src-sha256-finish"><code>fn finish(s: State&amp;) -&gt; u8[32]</code><p>Completes an incremental SHA-256 computation and returns the digest.</p></div>
+<div class="api-item" id="src-sha256-hash"><code>fn hash(data: const u8[:]) -&gt; u8[32]</code><p>SHA-256 of data (FIPS 180-4).</p></div>
+<div class="api-item" id="src-sha256-hmac"><code>fn hmac(key: const u8[:], data: const u8[:]) -&gt; u8[32]</code><p>HMAC-SHA256 of data under key (RFC 2104).</p></div>
+<div class="api-item" id="src-sha256-hkdf_extract"><code>fn hkdf_extract(salt: const u8[:], ikm: const u8[:]) -&gt; u8[32] { return hmac(salt, ikm); }</code><p>HKDF-Extract with SHA-256 (RFC 5869): the pseudorandom key for salt and input keying material.</p></div>
+<div class="api-item" id="src-sha256-hkdf_expand"><code>fn hkdf_expand(prk: const u8[:], info: const u8[:], out: u8[:])</code><p>HKDF-Expand with SHA-256 (RFC 5869): fills out from the pseudorandom key and info.</p></div>
+<h2><code>src/x25519.goose</code></h2>
+<div class="api-item" id="src-x25519-scalarmult"><code>fn scalarmult(scalar: const u8[:], point: const u8[:]) -&gt; u8[32]</code><p>X25519 (RFC 7748): the shared secret from a 32-byte scalar and a peer public key.</p></div>
+<div class="api-item" id="src-x25519-base"><code>fn base(scalar: const u8[:]) -&gt; u8[32]</code><p>X25519 public key for a 32-byte secret scalar.</p></div>
 </main>
 </body>
 </html>

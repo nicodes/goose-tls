@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     group = sys.argv[1]
     files = sorted((ROOT / "tests").glob("*.goose")) if group == "unit" else sorted((ROOT / "tests" / group).glob("*.goose"))
+    files = [f for f in files if "fn main(" in f.read_text(encoding="utf-8")]  # helpers have no main
     if not files:
         raise SystemExit(f"no tests for group {group}")
     for test in files:
