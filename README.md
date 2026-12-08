@@ -13,8 +13,10 @@ import tls from "nicodes/goose-tls@main";
 
 fn main() {
     var random: u8[64] = [0; 64];   // fill from the operating system's random source
+    var config = tls::config_default();
+    config.now = 1796688000;        // the current Unix time, from your clock
     var conn = tls::ClientConnection { .. };
-    let started = tls::client_init(conn, tls::config_default(), "example.com", random);
+    let started = tls::client_init(conn, config, "example.com", random);
     assert(tls::ok(started));
 
     var outgoing: u8[>..] = [];
@@ -29,7 +31,7 @@ fn main() {
 }
 ```
 
-The client speaks TLS 1.3 with ChaCha20-Poly1305 and AES-128-GCM, X25519 key exchange, key updates, ALPN and close notify. Certificate parsing and RSA signature verification are implemented; chain building and the bundled roots are still in progress, so the default configuration refuses to complete a handshake (`CertificateNotVerified`) rather than skip verification. `insecure_skip_certificate_verification` exists for tests only.
+The client speaks TLS 1.3 with ChaCha20-Poly1305 and AES-128-GCM, X25519 key exchange, key updates, ALPN and close notify. The server's certificate chain is verified by default against Mozilla's bundled roots (and any you add with `client_add_trust_anchor`): signatures (RSA, ECDSA P-256 and P-384, Ed25519), dates against `Config.now`, CA constraints, extended key usage and the server name, then the CertificateVerify signature. Not supported: name constraints, revocation, RSA-PSS and P-521 certificate signatures, IPv6 address names and client certificates. `insecure_skip_certificate_verification` exists for tests only.
 
 Pin a commit or tag for reproducible builds. Documentation: https://nicodes.github.io/goose-tls/
 
