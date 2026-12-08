@@ -110,6 +110,8 @@ root struct ClientConnection {
     alpn_selected:      u8[>..]       = [],
     peer_closed_notify: bool          = false,
     error:              Error         = Error {},
+    rx:                 u8[8192]      = [0; 8192],
+    tx:                 u8[8192]      = [0; 8192],
 }
 
 fn detail_sni(out: u8[>..]&, name: const u8[:]) {
@@ -139,6 +141,7 @@ fn detail_build_client_hello(conn: ClientConnection&, random: const u8[:]) -> u8
     detail_put_u8(m, 0);
     let ext_len = detail_begin_len(m, 2);
     for ext in conn.config.extensions {
+        if ext == DETAIL_EXT_ALPN && conn.config.alpn.len == 0 { continue; }   // an empty protocol list is malformed
         detail_put_u16(m, ext);
         let body = detail_begin_len(m, 2);
         if ext == DETAIL_EXT_SERVER_NAME {
@@ -557,6 +560,53 @@ fn read_tls(c: ClientConnection&, data: const u8[:]) -> Error {
     return Error {};
 }
 
+/// Returns the connection to the state of a fresh `ClientConnection { .. }` and wipes its secrets and buffers, so one
+/// variable can serve successive connections (a connection owner cannot be assigned as a whole). Call client_init
+/// again to start the next connection.
+fn client_reset(c: ClientConnection&) {
+    c.config = Config {};
+    c.server_name.clear();
+    c.state = DetailState.WaitServerHello;
+    c.suite = 0;
+    c.inbuf.clear();
+    c.hs_buf.clear();
+    c.outbuf.clear();
+    c.app_in.clear();
+    c.transcript = sha256::init();
+    c.client_random = [0; 32];
+    c.session_id.clear();
+    c.kx_secret = [0; 32];
+    c.handshake_secret = [0; 32];
+    c.client_hs_secret = [0; 32];
+    c.server_hs_secret = [0; 32];
+    c.client_ap_secret = [0; 32];
+    c.server_ap_secret = [0; 32];
+    c.resumption_master = [0; 32];
+    c.read_keys = DetailKeys {};
+    c.write_keys = DetailKeys {};
+    c.peer_certs.clear();
+    c.extra_roots.clear();
+    c.verify_scheme = 0;
+    c.verify_sig.clear();
+    c.verify_hash = [0; 32];
+    c.alpn_selected.clear();
+    c.peer_closed_notify = false;
+    c.error = Error {};
+    c.rx = [0; 8192];
+    c.tx = [0; 8192];
+}
+
+/// A buffer inside the connection for a transport to receive into: read the peer's bytes straight into it, then call
+/// recv_done with the number of bytes received. It saves the transport a buffer of its own, which an Aukio task
+/// cannot keep across a wait.
+fn recv_buffer(c: ClientConnection&) -> u8[:] { return c.rx[..]; }
+
+/// Processes the first `n` bytes written into recv_buffer, like read_tls. Returns the first error.
+fn recv_done(c: ClientConnection&, n: i64) -> Error {
+    if n < 0 || n > c.rx.len { return detail_error(ErrorKind.InvalidInput, "bad receive count"); }
+    return read_tls(c, c.rx[0..n]);
+}
+
 /// Appends the bytes waiting to be sent to the peer onto `out` and clears them.
 fn write_tls(c: ClientConnection&, out: u8[>..]&) {
     out.append(c.outbuf);
@@ -592,6 +642,43 @@ fn read_plaintext(c: ClientConnection&, out: u8[>..]&) {
     c.app_in.clear();
 }
 
+/// A buffer inside the connection to send from: call send_prepare, then send the first `n` bytes of send_buffer. It is
+/// the sending twin of recv_buffer, for a transport that cannot keep a growing buffer across a wait.
+fn send_buffer(c: ClientConnection&) -> u8[:] { return c.tx[..]; }
+
+/// Moves up to 8192 of the bytes waiting for the peer (what write_tls would return) into send_buffer and returns how
+/// many. 0 when nothing waits. Send all of them before the next call.
+fn send_prepare(c: ClientConnection&) -> i64 {
+    let n = min(c.tx.len, c.outbuf.len);
+    for i in n { c.tx[i] = c.outbuf[i]; }
+    if n >= c.outbuf.len {
+        c.outbuf.clear();
+    } else if n > 0 {
+        var rest: u8[>..] = [];
+        rest.append(c.outbuf[n..c.outbuf.len]);
+        c.outbuf = copy(rest);
+    }
+    return n;
+}
+
+/// The number of application bytes received and not yet read.
+fn plaintext_available(c: const ClientConnection&) -> i64 { return c.app_in.len; }
+
+/// Copies received application data into `out`, up to its length, and returns how many bytes were copied; the rest
+/// stays queued. The copying alternative to read_plaintext.
+fn read_plaintext_into(c: ClientConnection&, out: u8[:]) -> i64 {
+    let n = min(out.len, c.app_in.len);
+    for i in n { out[i] = c.app_in[i]; }
+    if n >= c.app_in.len {
+        c.app_in.clear();
+    } else if n > 0 {
+        var rest: u8[>..] = [];
+        rest.append(c.app_in[n..c.app_in.len]);
+        c.app_in = copy(rest);
+    }
+    return n;
+}
+
 /// Queues a close_notify alert.
 fn send_close_notify(c: ClientConnection&) {
     if c.state == DetailState.Connected {
@@ -599,6 +686,9 @@ fn send_close_notify(c: ClientConnection&) {
         detail_protect(c.outbuf, c.write_keys, DETAIL_CT_ALERT, body);
     }
 }
+
+/// The negotiated cipher suite (0x1303 is TLS_CHACHA20_POLY1305_SHA256, 0x1301 is TLS_AES_128_GCM_SHA256), 0 before the ServerHello.
+fn cipher_suite(c: const ClientConnection&) -> i64 { return c.suite; }
 
 /// The ALPN protocol the server selected, empty if none.
 fn alpn_protocol(c: const ClientConnection&) -> const u8[:] { return c.alpn_selected[..]; }

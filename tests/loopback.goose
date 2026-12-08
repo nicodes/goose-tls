@@ -250,7 +250,88 @@ fn handshake(conn: tls::ClientConnection&, s: Server&, suite: i64, compat: bool)
     tls::detail_install_keys(s.write_keys, suite, s.s_ap);
 }
 
-fn suite_roundtrip(suite: i64, compat: bool) {
+// The copy-free transport calls: bytes go into recv_buffer in pieces, plaintext comes out through read_plaintext_into
+// 7 bytes at a time, and sending goes through send_prepare and send_buffer.
+fn feed_buffered(conn: tls::ClientConnection&, data: const u8[:]) -> bool {
+    var pos = 0;
+    while pos < data.len {
+        let n = min(tls::recv_buffer(conn).len, data.len - pos);
+        let buf = tls::recv_buffer(conn);
+        for i in n { buf[i] = data[pos + i]; }
+        if !tls::ok(tls::recv_done(conn, n)) { return false; }
+        pos += n;
+    }
+    return true;
+}
+
+fn drain_plaintext(conn: tls::ClientConnection&) -> u8[>..] {
+    var text:  u8[>..] = [];
+    var piece: u8[7]   = [0; 7];
+    while tls::plaintext_available(conn) > 0 {
+        let n = tls::read_plaintext_into(conn, piece);
+        text.append(piece[0..n]);
+    }
+    return text;
+}
+
+fn drain_sent(conn: tls::ClientConnection&) -> u8[>..] {
+    var sent: u8[>..] = [];
+    var n = tls::send_prepare(conn);
+    while n > 0 {
+        sent.append(tls::send_buffer(conn)[0..n]);
+        n = tls::send_prepare(conn);
+    }
+    return sent;
+}
+
+fn buffers_test() {
+    // The same ClientHello comes out of write_tls and of send_prepare, and the default configuration offers no ALPN
+    // extension (an empty protocol list is malformed) while an explicit list does.
+    let rnd = random_bytes(5);
+    var a = tls::ClientConnection { .. };
+    var b = tls::ClientConnection { .. };
+    var plain = tls::config_default();
+    plain.insecure_skip_certificate_verification = true;
+    check("client_init a", tls::ok(tls::client_init(a, plain, "example.test", rnd)));
+    check("client_init b", tls::ok(tls::client_init(b, plain, "example.test", rnd)));
+    var by_write: u8[>..] = [];
+    tls::write_tls(a, by_write);
+    check("send_prepare equals write_tls", drain_sent(b) == by_write);
+    check("a drained connection has nothing left", tls::send_prepare(b) == 0);
+    check("no ALPN extension by default", !has_extension(by_write, 16));
+    check("the server name extension is there", has_extension(by_write, 0));
+    var with_alpn = tls::ClientConnection { .. };
+    check("client_init with ALPN", tls::ok(tls::client_init(with_alpn, config_for(0x1303, false), "example.test", rnd)));
+    var hello: u8[>..] = [];
+    tls::write_tls(with_alpn, hello);
+    check("an ALPN list gives the extension", has_extension(hello, 16));
+    check("recv_done refuses a bad count", !tls::ok(tls::recv_done(a, 9000)));
+    // A failed connection is reusable after client_reset and behaves like a fresh one.
+    check("garbage fails the connection", !tls::ok(tls::read_tls(a, "HTTP/1.1 400 Bad Request\r\n\r\n")) && tls::is_failed(a));
+    tls::client_reset(a);
+    check("reset clears the failure", !tls::is_failed(a) && tls::is_handshaking(a) && tls::send_prepare(a) == 0);
+    check("client_init after reset", tls::ok(tls::client_init(a, plain, "example.test", rnd)));
+    check("the reset connection sends the same ClientHello", drain_sent(a) == by_write);
+}
+
+// True when the ClientHello record carries extension `want`.
+fn has_extension(record: const u8[:], want: i64) -> bool {
+    var pos = 5 + 4 + 2 + 32;                 // record header, handshake header, version, random
+    pos += 1 + record[pos];                   // session id
+    pos += 2 + (record[pos] as i64) * 256 + record[pos + 1];   // cipher suites
+    pos += 1 + record[pos];                   // compression methods
+    let end = pos + 2 + (record[pos] as i64) * 256 + record[pos + 1];
+    pos += 2;
+    while pos + 4 <= end {
+        let typ = (record[pos] as i64) * 256 + record[pos + 1];
+        let len = (record[pos + 2] as i64) * 256 + record[pos + 3];
+        if typ == want { return true; }
+        pos += 4 + len;
+    }
+    return false;
+}
+
+fn suite_roundtrip(suite: i64, compat: bool, buffered: bool) {
     var s = Server { .. };
     var conn = tls::ClientConnection { .. };
     handshake(conn, s, suite, compat);
@@ -260,7 +341,7 @@ fn suite_roundtrip(suite: i64, compat: bool) {
     for i in 40000 { big.push((i * 31) as! u8); }
     check("write_plaintext", tls::ok(tls::write_plaintext(conn, big)));
     var sent: u8[>..] = [];
-    tls::write_tls(conn, sent);
+    if buffered { sent = drain_sent(conn); } else { tls::write_tls(conn, sent); }
     var got: u8[>..] = [];
     var pos = 0;
     var records = 0;
@@ -289,12 +370,17 @@ fn suite_roundtrip(suite: i64, compat: bool) {
     s.s_ap = next;
     tls::detail_install_keys(s.write_keys, suite, next);
     tls::detail_protect(out, s.write_keys, 23, "after the key update");
-    check("client reads the server's data", tls::ok(tls::read_tls(conn, out)));
     var text: u8[>..] = [];
-    tls::read_plaintext(conn, text);
+    if buffered {
+        check("client reads the server's data", feed_buffered(conn, out));
+        text = drain_plaintext(conn);
+    } else {
+        check("client reads the server's data", tls::ok(tls::read_tls(conn, out)));
+        tls::read_plaintext(conn, text);
+    }
     check("plaintext across a KeyUpdate", text == "hello from the serverafter the key update"[..]);
     sent.clear();
-    tls::write_tls(conn, sent);
+    if buffered { sent = drain_sent(conn); } else { tls::write_tls(conn, sent); }
     var typ: i64 = 0;
     let reply = server_read(s, sent, typ);
     check("the client answers the KeyUpdate request", typ == 22 && reply.len == 5 && reply[0] == 24 && reply[4] == 0);
@@ -423,9 +509,12 @@ fn failures_test() {
 }
 
 fn main() {
-    suite_roundtrip(0x1303, false);
-    suite_roundtrip(0x1301, false);
-    suite_roundtrip(0x1303, true);
+    suite_roundtrip(0x1303, false, false);
+    suite_roundtrip(0x1301, false, false);
+    suite_roundtrip(0x1303, true, false);
+    suite_roundtrip(0x1303, false, true);
+    suite_roundtrip(0x1301, false, true);
+    buffers_test();
     failures_test();
     print(if failures == 0 { "loopback: ok" } else { "loopback: FAILED" }, "\n");
     if failures > 0 { exit(1); }
