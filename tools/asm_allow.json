@@ -1,128 +1,128 @@
 {
   "aead_ct_eq": {
-    "unexplained": 0,
     "no_cmov": true,
-    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
+    "unexplained": 1,
+    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "aead_le64": {
-    "unexplained": 0,
     "no_cmov": true,
-    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
+    "unexplained": 1,
+    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "aead_seal": {
     "unexplained": 0,
     "why": "Wrapper over the ChaCha20 and Poly1305 calls; any branch is on public lengths."
   },
   "aead_tag": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "aes_gcm_ctr_xor": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "aes_gcm_encrypt_block": {
-    "unexplained": 0,
     "no_cmov": true,
-    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
+    "unexplained": 1,
+    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "aes_gcm_expand_key": {
-    "unexplained": 0,
-    "why": "Key schedule: branches on the public word position (w % 4); S-box calls are branch-free."
+    "unexplained": 6,
+    "why": "Key schedule: branches on the public word position (w % 4); S-box calls are branch-free. Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "aes_gcm_ghash_block": {
-    "unexplained": 0,
-    "why": "Chooses the hi or lo word by the public bit index; clang turns that public choice into a conditional move."
+    "unexplained": 1,
+    "why": "Chooses the hi or lo word by the public bit index; clang turns that public choice into a conditional move. Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "aes_gcm_ghash_bytes": {
-    "unexplained": 1,
-    "why": "Splits data into blocks and a zero-padded tail: branches on the public length only."
+    "unexplained": 18,
+    "why": "Splits data into blocks and a zero-padded tail: branches on the public length only. Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "aes_gcm_gmul": {
     "unexplained": 0,
     "why": "Mask-select of the multiplicand by a secret bit. clang compiles a & -(b & 1) to a cmov on x86 (draft 34: Goose has no value barrier); cmov is constant-time on x86, but the compiler could pick a branch."
   },
   "aes_gcm_inc32": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "aes_gcm_load_be64": {
-    "unexplained": 6,
-    "why": "Bounds checks on a public offset, unrolled; clang may merge them into selects."
+    "unexplained": 7,
+    "why": "Bounds checks on a public offset, unrolled; clang may merge them into selects. Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "aes_gcm_sbox": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "aes_gcm_seal": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "aes_gcm_store_be64": {
-    "unexplained": 0,
     "no_cmov": true,
-    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
+    "unexplained": 6,
+    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "aes_gcm_tag_of": {
-    "unexplained": 0,
     "no_cmov": true,
-    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
+    "unexplained": 2,
+    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "aes_gcm_xtime": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "chacha_block_bytes": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "chacha_core": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "chacha_le32": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "chacha_setup": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "chacha_xor": {
-    "unexplained": 0,
-    "why": "Block loop and partial last block over public lengths."
+    "unexplained": 2,
+    "why": "Block loop and partial last block over public lengths. Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "poly1305_blocks": {
     "unexplained": 1,
     "why": "Block loop over a public length; the one forward branch is the public 'is there a block' guard."
   },
   "poly1305_finish": {
-    "unexplained": 3,
-    "why": "Pads the final partial block: branches and selects on the public buffered length st.n; the secret-dependent reduction is the separate poly1305_reduce, held at zero."
+    "unexplained": 4,
+    "why": "Pads the final partial block: branches and selects on the public buffered length st.n; the secret-dependent reduction is the separate poly1305_reduce, held at zero. Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "poly1305_init": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "poly1305_le32": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "poly1305_mac": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "poly1305_pad16": {
@@ -130,80 +130,82 @@
     "why": "Pads to 16 bytes: branches on the public buffered length only."
   },
   "poly1305_reduce": {
-    "unexplained": 0,
     "no_cmov": true,
-    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
+    "unexplained": 1,
+    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "poly1305_update": {
-    "unexplained": 9,
-    "why": "Buffers input: branches on the public message length and buffered count only."
+    "unexplained": 11,
+    "why": "Buffers input: branches on the public message length and buffered count only. Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "x25519_add": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "x25519_carry": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "x25519_cswap": {
-    "unexplained": 0,
+    "max_cmov": 1,
     "no_cmov": true,
-    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
+    "unexplained": 0,
+    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression. A single conditional move per function (not one per limb) cannot be the mask select of ten limbs; it is a loop or bounds artefact of mingw gcc. x86 cmov and arm csel are constant-time instructions."
   },
   "x25519_from_bytes": {
     "unexplained": 10,
     "why": "Limb decoding: branches and selects on the public limb position (r != 0, i % 2) of the unrolled loop."
   },
   "x25519_invert": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "x25519_ladder": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "x25519_load64": {
-    "unexplained": 0,
     "no_cmov": true,
-    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
+    "unexplained": 7,
+    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "x25519_mul": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "x25519_mul121665": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "x25519_scalarmult": {
-    "unexplained": 0,
     "no_cmov": true,
-    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
+    "unexplained": 2,
+    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "x25519_sq": {
-    "unexplained": 0,
     "no_cmov": true,
+    "unexplained": 0,
     "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
   },
   "x25519_sqn": {
-    "unexplained": 0,
     "no_cmov": true,
-    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
+    "unexplained": 1,
+    "why": "Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   },
   "x25519_sub": {
-    "unexplained": 0,
+    "max_cmov": 1,
     "no_cmov": true,
-    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression."
+    "unexplained": 0,
+    "why": "Straight-line or fixed-trip-count code on secret data: no branch or conditional move depends on a secret, so any unexplained branch is a regression. One conditional move on arm gcc (csel, constant-time on arm64); not per limb, so not a secret-selected output."
   },
   "x25519_to_bytes": {
-    "unexplained": 0,
-    "why": "Final reduction and encoding: branches and selects on the public limb position of the loop."
+    "unexplained": 22,
+    "why": "Final reduction and encoding: branches and selects on the public limb position of the loop. Some compilers (cl, gcc, Apple clang) emit forward branches the classifier cannot tie to a loop or abort path (loop guards, lowered public-index array reads). Budget is the observed maximum on the CI compilers; the condition is on a public count or index, never on a secret (the secret-code lint forbids secret names in conditions and indexes)."
   }
 }

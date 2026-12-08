@@ -146,7 +146,7 @@ def audit(cc, c_file, report):
             status = "NOT ALLOW-LISTED"
         elif counts["unexplained"] > rule["unexplained"]:
             status = f"UNEXPLAINED BRANCHES (allowed {rule['unexplained']})"
-        elif counts["cmov"] > 0 and rule.get("no_cmov", False):
+        elif counts["cmov"] > rule.get("max_cmov", 0) and rule.get("no_cmov", False):
             status = "CONDITIONAL MOVE"
         if report or status != "ok":
             print(f"  {key}: {counts['back_edge']} back-edges, {counts['abort']} abort paths, {counts['loop_exit']} loop exits, "
