@@ -44,10 +44,15 @@
 <div class="api-item" id="src-der-next"><code>fn next(r: Reader&amp;) -&gt; Tlv</code><p>Reads the next element. Tags above 30 and indefinite or over-long lengths are malformed.</p></div>
 <div class="api-item" id="src-der-expect"><code>fn expect(r: Reader&amp;, tag: i64) -&gt; Tlv</code><p>Reads the next element and requires the given tag; otherwise the reader fails.</p></div>
 <div class="api-item" id="src-der-unsigned_integer"><code>fn unsigned_integer(t: Tlv, r: Reader&amp;) -&gt; const u8[:]</code><p>The big-endian magnitude of a non-negative INTEGER, without its leading zero byte.</p></div>
+<h2><code>src/ed25519.goose</code></h2>
+<div class="api-item" id="src-ed25519-decompress"><code>fn decompress(enc: const u8[:], ok: bool&amp;) -&gt; Point</code><p>Decodes a compressed point; ok is false for an invalid encoding.</p></div>
+<div class="api-item" id="src-ed25519-verify"><code>fn verify(public_key: const u8[:], msg: const u8[:], sig: const u8[:]) -&gt; bool</code><p>Verifies an Ed25519 signature (64 bytes, R || S) over msg with a 32-byte public key.</p></div>
 <h2><code>src/errors.goose</code></h2>
 <div class="api-item" id="src-errors-ErrorKind"><code>enum ErrorKind</code><p>What went wrong on a connection.</p></div>
 <div class="api-item" id="src-errors-Error"><code>struct Error</code><p>An error and a short description.</p></div>
 <div class="api-item" id="src-errors-ok"><code>fn ok(error: Error) -&gt; bool { return error.kind == ErrorKind.Ok; }</code><p>True when no error occurred.</p></div>
+<h2><code>src/p256.goose</code></h2>
+<div class="api-item" id="src-p256-verify"><code>fn verify(point: const u8[:], digest: const u8[:], sig_der: const u8[:]) -&gt; bool</code><p>Verifies an ECDSA P-256 signature (DER-encoded) over `digest` (the message hash, 32 bytes for SHA-256, or the leftmost 32 bytes of a longer hash) with an uncompressed public key point (65 bytes, 0x04 || X || Y).</p></div>
 <h2><code>src/poly1305.goose</code></h2>
 <div class="api-item" id="src-poly1305-mac"><code>fn mac(key: const u8[:], m: const u8[:]) -&gt; u8[16]</code><p>Poly1305 one-time authenticator (RFC 8439) of msg under a 32-byte key.</p></div>
 <h2><code>src/record.goose</code></h2>
