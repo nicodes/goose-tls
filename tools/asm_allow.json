@@ -1,40 +1,40 @@
 {
   "aead_ct_eq": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "aead_le64": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": {
       "windows-amd64/cl": 1
     },
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: windows-amd64/cl: one forward jl before the 8-iteration byte loop, cl's guard for its AVX2 variant (the listing broadcasts v with punpcklqdq and shifts with vpsrlvq, the same shape as poly1305_reduce); the loop trip count is the constant 8."
   },
   "aead_seal": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "aead_tag": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "aes_gcm_ctr_xor": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "aes_gcm_encrypt_block": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": {
       "windows-amd64/cl": 1
     },
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: windows-amd64/cl: `cmp r15, 10 ; jae` where r15 is the round counter (the source's `if round < 10`, skipping MixColumns in the last round)."
   },
   "aes_gcm_expand_key": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": {
       "linux-x86_64/gcc": 1,
       "windows-amd64/cl": 6
@@ -42,7 +42,7 @@
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: The only source condition is `w % 4 == 0` on the schedule position. linux-x86_64/gcc: one `jne` inside the unrolled loop; windows-amd64/cl: six `cmp QWORD PTR tvNNN[rsp], 0 ; jne` on spilled loop-induction temporaries (tv886, tv874, tv866, ...), one per unrolled `w % 4` test."
   },
   "aes_gcm_ghash_block": {
-    "max_cmov": {
+    "cmov": {
       "darwin-arm64/clang": 1,
       "darwin-arm64/gcc": 1,
       "darwin-x86_64/clang": 1,
@@ -57,7 +57,7 @@
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: Every conditional move or branch is `cmp %r13, $64` / `cmp r8, 64` on the bit counter i (the source's `if i < 64` choosing x_hi or x_lo): clang x86 and arm64 `cmovb`/`csel ..., lo`, cl `jae`. The secret bit itself is masked with btq/sbfx arithmetic."
   },
   "aes_gcm_ghash_bytes": {
-    "max_cmov": {
+    "cmov": {
       "darwin-arm64/clang": 1,
       "darwin-arm64/gcc": 1,
       "darwin-x86_64/clang": 2,
@@ -76,19 +76,19 @@
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: Splits data into 16-byte blocks and a zero-padded tail. linux and darwin-x86: `cmpq $16, %rcx ; jge` (data length against the block size); darwin-x86 clang adds two cmovb that compute min(16, len - i) for the tail copy; arm64 clang unrolls the tail copy into 18 branches on the public remaining length."
   },
   "aes_gcm_gmul": {
-    "max_cmov": {
+    "cmov": {
       "windows-amd64/clang": 1
     },
     "unexplained": 0,
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: windows-amd64/clang: `cmpl $128, %edx ; cmovael %r9d, %eax` compiles the xtime mask `0x1b & (0 - (a >> 7 & 1))` into a conditional move on the secret byte a. cmov has data-independent timing on x86 (Intel DOIT and AMD guidance), so this is accepted on x86 only; replacing the mask with a multiplication made clang emit up to nine such moves elsewhere (tried and reverted). Draft 39."
   },
   "aes_gcm_inc32": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "aes_gcm_load_be64": {
-    "max_cmov": {
+    "cmov": {
       "darwin-arm64/clang": 1,
       "darwin-arm64/gcc": 1,
       "linux-aarch64/clang": 1
@@ -97,17 +97,17 @@
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: arm64 clang: `subs x8, x1, x2 ; csel x9, xzr, x8, lo` computes max(0, len - offset) for the out-of-range message of the bounds-check failure (the select feeds only gs_idxfail); public offset and length."
   },
   "aes_gcm_sbox": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "aes_gcm_seal": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "aes_gcm_store_be64": {
-    "max_cmov": {
+    "cmov": {
       "darwin-arm64/clang": 1,
       "darwin-arm64/gcc": 1,
       "linux-aarch64/clang": 1
@@ -116,47 +116,47 @@
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: arm64 clang: `mov w8, #16 ; subs x8, x8, x1 ; csel x8, xzr, x8, lo` computes max(0, 16 - offset) for the bounds-check failure message (feeds only gs_idxfail); public offset."
   },
   "aes_gcm_tag_of": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "aes_gcm_xtime": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "chacha_block_bytes": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "chacha_core": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "chacha_le32": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "chacha_setup": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "chacha_xor": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "poly1305_blocks": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "poly1305_finish": {
-    "max_cmov": {
+    "cmov": {
       "darwin-arm64/clang": 3,
       "darwin-arm64/gcc": 3,
       "darwin-x86_64/clang": 3,
@@ -170,34 +170,34 @@
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: Pads the final partial block by the public buffered count st.n. clang: three cmp/csel/cmov pairs of min/max on st.n (`cmp x8, #16 ; csel x10, x8, x10, hi`); arm64 gcc: `cmp x1, 0 ; ble` and `beq` on st.n. The secret-dependent reduction is the separate poly1305_reduce."
   },
   "poly1305_init": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "poly1305_le32": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "poly1305_mac": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "poly1305_pad16": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "poly1305_reduce": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": {
       "windows-amd64/cl": 1
     },
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: windows-amd64/cl: `mov ebx, DWORD PTR __isa_available ; cmp ebx, 5 ; jl` dispatches the vectorised byte-extraction loop on the CPU feature flag, which is a global and never data."
   },
   "poly1305_update": {
-    "max_cmov": {
+    "cmov": {
       "darwin-arm64/clang": 1,
       "darwin-arm64/gcc": 1,
       "linux-aarch64/clang": 1
@@ -218,37 +218,37 @@
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: Buffers input by the public counts st.n, i and m.len: `cmpq $16, %r13 ; jl`, `testq %rdi,%rdi ; jle` (st.n > 0), `cmpq $16, %rdi ; jae` (st.n against the block size), `cmpq $15, %rdi ; jg`; arm64 clang adds one csel of min on the same counters; cl and gcc use the same comparisons with fewer unrolled copies."
   },
   "x25519_add": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "x25519_carry": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "x25519_cswap": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "x25519_from_bytes": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed). Evidence: The peer's public u-coordinate, not a secret: no table lookups or conditions remain (limb positions are constants) and the audit holds it at zero everywhere."
   },
   "x25519_invert": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "x25519_ladder": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "x25519_load64": {
-    "max_cmov": {
+    "cmov": {
       "darwin-arm64/clang": 1,
       "darwin-arm64/gcc": 1,
       "linux-aarch64/clang": 1
@@ -257,39 +257,39 @@
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: arm64 clang: `mov w8, #32 ; subs x8, x8, x1 ; csel x11, xzr, x8, lo` computes max(0, 32 - offset) for the out-of-range message of the bounds-check failure (feeds only gs_idxfail); the offset is a constant 0, 8, 16 or 24."
   },
   "x25519_mul": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "x25519_mul121665": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "x25519_scalarmult": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": {
       "windows-amd64/cl": 2
     },
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: windows-amd64/cl: `cmp rcx, rax ; ja` and `cmp rax, rdx ; jb` compare the addresses of the local array k with the scalar slice's data pointer, a memcpy overlap check on pointers, not on contents."
   },
   "x25519_sq": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "x25519_sqn": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "x25519_sub": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
   "x25519_to_bytes": {
-    "max_cmov": 0,
+    "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed). Evidence: Reduces and serialises the secret result: limb positions are constants, shifts are `26 - (i & 1)`, and the audit holds it to zero branches and zero conditional moves on every target."
   }

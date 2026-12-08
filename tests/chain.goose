@@ -14,6 +14,25 @@ fn check(what: const u8[:], good: bool) {
     print("FAILED: ", what, "\n");
 }
 
+// True when `needle` occurs in `hay`.
+fn contains(hay: const u8[:], needle: const u8[:]) -> bool {
+    if needle.len > hay.len { return false; }
+    for i in hay.len - needle.len + 1 {
+        var same = true;
+        for j in needle.len { if hay[i + j] != needle[j] { same = false; break; } }
+        if same { return true; }
+    }
+    return false;
+}
+
+// The roots whose own signature cannot be verified, by the common name in their subject.
+fn root_name(k: i64) -> const u8[:] {
+    if k == 0 { return "Certum Trusted Network CA"; }
+    if k == 1 { return "TWCA Root Certification Authority"; }
+    if k == 2 { return "ACCVRAIZ1"; }
+    return "e-Szigno TLS Root CA 2023";
+}
+
 fn field(name: const u8[:]) -> u8[>..] {
     for line in split(PKI, '\n') {
         let f = split(line, ' ');
@@ -105,6 +124,13 @@ fn main() {
     var count = 0;
     var verified = 0;
     var unsupported = 0;
+    // The roots whose own signature this library cannot verify are exactly these four: three sign themselves with
+    // SHA-1 and RSA PKCS#1 v1.5 (which goose-tls refuses on purpose) and one with ECDSA P-521 and SHA-512 (not
+    // implemented). The test names them, so a bundle update that adds or drops one is noticed and the documentation
+    // (README and site) is brought up to date.
+    let sha1_rsa:     u8[9] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x05];
+    let ecdsa_sha512: u8[8] = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x04];
+    var named: i64[4] = [0; 4];
     while pos < bundle.len {
         let d = chain::next_entry(bundle, pos);
         count++;
@@ -113,10 +139,21 @@ fn main() {
         if !c.ok { continue; }
         let sig = chain::signature_ok(c, c);
         if sig == chain::Reason.Ok { verified++; }
-        else if sig == chain::Reason.Unsupported { unsupported++; }
+        else if sig == chain::Reason.Unsupported {
+            unsupported++;
+            for k in 4 {
+                if contains(c.subject, root_name(k)) {
+                    named[k]++;
+                    check("the SHA-1 roots use RSA PKCS#1 v1.5 with SHA-1", k == 3 || contains(c.sig_alg, sha1_rsa));
+                    check("the P-521 root uses ECDSA with SHA-512", k != 3 || contains(c.sig_alg, ecdsa_sha512));
+                }
+            }
+        }
         else { check("bundled root self-signature", false); }
     }
     print("bundled roots: ", count, " parsed, ", verified, " self-signatures verified, ", unsupported, " with unsupported algorithms\n");
+    check("exactly four roots are unsupported", unsupported == 4);
+    check("they are the four named in the documentation", named[0] == 1 && named[1] == 1 && named[2] == 1 && named[3] == 1);
     check("a bundle of Mozilla's roots", count > 100);
     check("most roots verify", verified * 10 > count * 6);
 
