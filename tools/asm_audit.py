@@ -4,7 +4,8 @@ Emits the program's C with Goose, compiles it to assembly with inlining off (so 
 counts conditional jumps and conditional moves in each secret function. A conditional jump back to an earlier label is
 a loop back-edge (every loop here runs a public number of times); a forward one is a branch. Each function has an
 allowance in tools/asm_allow.json: "unexplained", how many forward branches may be neither abort paths nor loop
-exits, "why", the reviewed justification, "no_cmov", and "inlined_into", the audited caller that must be present when
+exits, "max_cmov", how many conditional moves are allowed (both may be a number or a map from "system-machine/compiler",
+"compiler" or "*" to a number, exact per target), "why", the reviewed justification with the real instructions, and "inlined_into", the audited caller that must be present when
 the function itself has no symbol. A secret function that vanishes without such a caller fails the audit.
 
     python tools/asm_audit.py [--cc COMPILER ...] [--report]
@@ -12,6 +13,8 @@ the function itself has no symbol. A secret function that vanishes without such 
 
 import argparse
 import json
+import os
+import platform
 from pathlib import Path
 import re
 import shutil
@@ -30,6 +33,23 @@ LOCAL_LABEL = re.compile(r"^(?:\.?L[\w$.]+|\$LN[\w$@]+|\$LL[\w$@]+|\$[\w$@]+):")
 COND_JUMP = re.compile(r"^\s*(?:j(?!mp\b)[a-z]+|b\.[a-z]+|cbn?z|tbn?z|b(?:eq|ne|lt|le|gt|ge|cs|cc|hi|ls|mi|pl)\b)\s+(?P<rest>.*)$")
 SUFFIX = re.compile(r"(?:\.(?:isra|constprop|part|cold|lto_priv|localalias)(?:\.\d+)?)+$")
 COND_MOVE = re.compile(r"^\s*(?:cmov[a-z]+|csel|csinc|csinv|csneg|fcsel)\s")
+
+
+def target():
+    """The platform the audit runs on, as 'system-machine' in lower case (linux-x86_64, darwin-arm64, windows-amd64...)."""
+    return os.environ.get("GOOSE_TLS_AUDIT_TARGET") or f"{platform.system().lower()}-{platform.machine().lower()}"
+
+
+def limit(rule, field, cc, default=0):
+    """A budget that is a number, or a map from 'target/compiler', 'compiler' or '*' to a number (most specific wins)."""
+    value = rule.get(field, default)
+    if not isinstance(value, dict):
+        return value
+    stem = Path(cc).stem.lower()
+    for key in (f"{target()}/{stem}", stem, "*"):
+        if key in value:
+            return value[key]
+    return default
 
 
 def functions(asm):
@@ -73,6 +93,30 @@ def compile_asm(cc, c_file, out_dir):
     return asm.read_text(encoding="utf-8", errors="replace")
 
 
+ABORT_CALL = re.compile(r"\b(?:call[a-z]*|bl)\b.*(?:gs_(?:abort|[a-z_]*fail)|_?_?stack_chk_fail|__report_rangecheckfailure|__security_check_cookie)")
+
+
+def reaches_abort(body, labels, start, hops=3):
+    """True when the straight-line code at labels[start] (following up to `hops` unconditional jumps) calls an abort routine."""
+    at = start
+    for _ in range(hops + 1):
+        window = [l for l in body[at + 1:at + 40] if not re.match(r"^\s*(?:#|\.|[A-Za-z_.$][\w$.@]*:|;)", l)][:14]
+        for line in window:
+            if ABORT_CALL.search(line):
+                return True
+            m = re.match(r"^\s*(?:jmp|b)\s+(?P<target>\S+)\s*$", line)
+            if m:
+                at = labels.get(m.group("target"))
+                break
+            if re.match(r"^\s*(?:ret|retq)\b", line):
+                return False
+        else:
+            return False
+        if at is None:
+            return False
+    return False
+
+
 def classify(body):
     """Count the conditional jumps of one function by kind: back-edges (loops), abort paths, loop exits, and the rest.
 
@@ -92,6 +136,7 @@ def classify(body):
             m = re.match(r"^\s*\S+\s+(?P<rest>.*)$", line)
             target = re.split(r"[\s,]+", m.group("rest").strip())[-1] if m else ""
             jump_targets.append((index, labels.get(target)))
+    back_sources = {j for j, tj in jump_targets if tj is not None and tj <= j}
     counts = {"back_edge": 0, "abort": 0, "loop_exit": 0, "unexplained": 0, "cmov": 0}
     examples = []
     for index, line in enumerate(body):
@@ -105,12 +150,15 @@ def classify(body):
         if t is not None and t < index:
             counts["back_edge"] += 1
             continue
-        if t is not None:
-            window = [l for l in body[t + 1:t + 40] if not re.match(r"^\s*(?:#|\.|[A-Za-z_.$][\w$.@]*:|;)", l)][:8]
-            end = next((n for n, l in enumerate(window) if re.match(r"^\s*(?:ret|retq|jmp|b)\b", l)), len(window))
-            if any(re.search(r"\b(?:call[a-z]*|bl)\b.*(?:gs_(?:abort|[a-z_]*fail)|_?_?stack_chk_fail|__report_rangecheckfailure|__security_check_cookie)", l) for l in window[:end + 1]):
-                counts["abort"] += 1
-                continue
+        if t is not None and reaches_abort(body, labels, t):
+            counts["abort"] += 1
+            continue
+        # A loop guard: the target lies beyond a whole loop (a back-edge after this branch to a label after it), as in
+        # `if (n < 2) skip the loop`; the compared value is the loop bound.
+        if t is not None and any(index < j < t and tj is not None and index < tj <= j for j, tj in jump_targets
+                                 if j in back_sources):
+            counts["loop_exit"] += 1
+            continue
         # A loop exit: some later jump goes back to a label at or before this branch, and lies before its target.
         end_index = t if t is not None else len(body)
         if any(j > index and j <= end_index and tj is not None and tj <= index for j, tj in jump_targets):
@@ -123,9 +171,16 @@ def classify(body):
     return counts
 
 
-def audit(cc, c_file, report):
-    with tempfile.TemporaryDirectory(prefix="goose-tls-audit-") as scratch:
-        asm = compile_asm(cc, c_file, Path(scratch))
+def audit(cc, c_file, report, listing=None):
+    if listing:
+        asm = Path(listing).read_text(encoding="utf-8", errors="replace")
+    else:
+        with tempfile.TemporaryDirectory(prefix="goose-tls-audit-") as scratch:
+            asm = compile_asm(cc, c_file, Path(scratch))
+    dump = os.environ.get("GOOSE_TLS_ASM_DUMP")
+    if dump:
+        Path(dump).mkdir(parents=True, exist_ok=True)
+        (Path(dump) / f"{Path(cc).stem}.asm.txt").write_text(asm, encoding="utf-8")
     seen, failures = {}, []
     for symbol, body in functions(asm):
         key = stem(symbol)
@@ -144,10 +199,10 @@ def audit(cc, c_file, report):
         status = "ok"
         if rule is None:
             status = "NOT ALLOW-LISTED"
-        elif counts["unexplained"] > rule["unexplained"]:
-            status = f"UNEXPLAINED BRANCHES (allowed {rule['unexplained']})"
-        elif counts["cmov"] > rule.get("max_cmov", 0) and rule.get("no_cmov", False):
-            status = "CONDITIONAL MOVE"
+        elif counts["unexplained"] > limit(rule, "unexplained", cc):
+            status = f"UNEXPLAINED BRANCHES (allowed {limit(rule, 'unexplained', cc)})"
+        elif counts["cmov"] > limit(rule, "max_cmov", cc):
+            status = f"CONDITIONAL MOVES (allowed {limit(rule, 'max_cmov', cc)})"
         if report or status != "ok":
             print(f"  {key}: {counts['back_edge']} back-edges, {counts['abort']} abort paths, {counts['loop_exit']} loop exits, "
                   f"{counts['unexplained']} unexplained, {counts['cmov']} conditional moves: {status}")
@@ -169,8 +224,12 @@ def audit(cc, c_file, report):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cc", action="append", help="C compiler to audit with (default: every one found)")
+    parser.add_argument("--listing", help="audit a saved assembly listing instead of compiling (with one --cc naming its compiler; "
+                        "set GOOSE_TLS_AUDIT_TARGET to its target, e.g. linux-aarch64)")
     parser.add_argument("--report", action="store_true", default=True)
     args = parser.parse_args()
+    if args.listing:
+        sys.exit(1 if audit(args.cc[0], None, args.report, args.listing) else 0)
     compilers = args.cc or [c for c in ("gcc", "clang", "cl") if shutil.which(c)] or [shutil.which("cc") or "cc"]
     with tempfile.TemporaryDirectory(prefix="goose-tls-c-") as scratch:
         c_file = Path(scratch) / "audit.c"

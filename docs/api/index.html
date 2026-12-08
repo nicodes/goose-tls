@@ -73,6 +73,7 @@
 <div class="api-item" id="src-sha512-hash512"><code>fn hash512(data: const u8[:]) -&gt; u8[64]</code><p>SHA-512 of data.</p></div>
 <div class="api-item" id="src-sha512-hash384"><code>fn hash384(data: const u8[:]) -&gt; u8[64]</code><p>SHA-384 of data, in the first 48 bytes of the result.</p></div>
 <h2><code>src/x25519.goose</code></h2>
+<div class="api-item" id="src-x25519-to_bytes"><code>fn to_bytes(f: Fe) -&gt; u8[32]</code><p>Fully reduces a carried element mod p and writes 32 little-endian bytes.</p></div>
 <div class="api-item" id="src-x25519-scalarmult"><code>fn scalarmult(scalar: const u8[:], point: const u8[:]) -&gt; u8[32]</code><p>X25519 (RFC 7748): the shared secret from a 32-byte scalar and a peer public key.</p></div>
 <div class="api-item" id="src-x25519-base"><code>fn base(scalar: const u8[:]) -&gt; u8[32]</code><p>X25519 public key for a 32-byte secret scalar.</p></div>
 <h2><code>src/x509.goose</code></h2>

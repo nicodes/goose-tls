@@ -42,7 +42,9 @@ fn sub(f: Fe, g: Fe) -> Fe {
     var h: Fe = [0; 10];
     h[0] = f[0] + 0x7ffffda - g[0];
     for i in 1..10 {
-        if i % 2 == 1 { h[i] = f[i] + 0x3fffffe - g[i]; } else { h[i] = f[i] + 0x7fffffe - g[i]; }
+        // 2p's limbs are 0x3fffffe for odd i and 0x7fffffe for even i: the difference is 0x4000000 times the parity bit.
+        let odd = (i as! u64) & 1;
+        h[i] = f[i] + 0x7fffffe - odd * 0x4000000 - g[i];
     }
     return h;
 }
@@ -52,9 +54,10 @@ fn mul121665(f: Fe) -> Fe {
                  f[5] * 121665, f[6] * 121665, f[7] * 121665, f[8] * 121665, f[9] * 121665);
 }
 
-// Swaps f and g when swap is 1, and leaves them when it is 0, with no branch.
-fn cswap(f: Fe&, g: Fe&, swap: u64) {
-    let mask: u64 = 0 - swap;
+// Swaps f and g when mask is all ones, and leaves them when it is zero, with no branch.
+fn cswap(f: Fe&, g: Fe&, mask: u64) {
+    // `mask` is 0 or all ones, built by the caller: a callee that is handed the 0/1 bit lets gcc's interprocedural range
+    // analysis rewrite the XOR-and-mask as a select and emit cmov (seen on mingw gcc); an all-ones mask has no useful range.
     for i in 10 {
         let x = mask & (f[i] ^ g[i]);
         f[i] ^= x;
@@ -94,52 +97,68 @@ fn invert(z: Fe) -> Fe {
     return mul(t1, t0b);                  // 2^255 - 21
 }
 
-let POS: i64[10] = [0, 26, 51, 77, 102, 128, 153, 179, 204, 230];
-
 fn load64(b: const u8[:], o: i64) -> u64 {
     var w: u64 = 0;
     for i in 8 { w |= (b[o + i] as u64) << (8 * i); }
     return w;
 }
 
-// Little-endian bytes to limbs; bit 255 is ignored (RFC 7748 section 5).
+// Little-endian bytes to limbs; bit 255 is ignored (RFC 7748 section 5). The limb positions are constants, so the
+// code has no table lookups, divisions or conditions.
 fn from_bytes(b: const u8[:]) -> Fe {
-    let w: u64[5] = [load64(b, 0), load64(b, 8), load64(b, 16), load64(b, 24) & 0x7fffffffffffffff, 0];
+    let w0 = load64(b, 0);
+    let w1 = load64(b, 8);
+    let w2 = load64(b, 16);
+    let w3 = load64(b, 24) & 0x7fffffffffffffff;
+    let w: u64[5] = [w0, w1, w2, w3, 0];
     var h: Fe = [0; 10];
-    for i in 10 {
-        let p = POS[i];
-        let q = p / 64;
-        let r = p % 64;
-        var v: u64 = w[q] >> r;
-        if r != 0 { v |= w[q + 1] << (64 - r); }     // public position, not data
-        if i % 2 == 0 { h[i] = v & M26; } else { h[i] = v & M25; }
-    }
+    h[0] = w[0] & M26;
+    h[1] = ((w[0] >> 26) | (w[1] << 38)) & M25;
+    h[2] = ((w[0] >> 51) | (w[1] << 13)) & M26;
+    h[3] = ((w[1] >> 13) | (w[2] << 51)) & M25;
+    h[4] = ((w[1] >> 38) | (w[2] << 26)) & M26;
+    h[5] = w[2] & M25;
+    h[6] = ((w[2] >> 25) | (w[3] << 39)) & M26;
+    h[7] = ((w[2] >> 51) | (w[3] << 13)) & M25;
+    h[8] = ((w[3] >> 12) | (w[4] << 52)) & M26;
+    h[9] = ((w[3] >> 38) | (w[4] << 26)) & M25;
     return h;
 }
 
-// Fully reduces a carried element mod p and writes 32 little-endian bytes.
+/// Fully reduces a carried element mod p and writes 32 little-endian bytes.
 fn to_bytes(f: Fe) -> u8[32] {
     var h = carry(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9]);
     // q = floor((h + 19) / 2^255): 1 exactly when h >= p, since h < 2p here.
     var q: u64 = (h[0] + 19) >> 26;
-    for i in 1..10 {
-        if i % 2 == 1 { q = (h[i] + q) >> 25; } else { q = (h[i] + q) >> 26; }
-    }
+    for i in 1..10 { q = (h[i] + q) >> (26 - (i & 1)); }
     h[0] += 19 * q;
     for i in 0..9 {
-        if i % 2 == 0 { h[i + 1] += h[i] >> 26; h[i] &= M26; } else { h[i + 1] += h[i] >> 25; h[i] &= M25; }
+        let sh = 26 - (i & 1);
+        h[i + 1] += h[i] >> sh;
+        h[i] &= (1 << sh) - 1;
     }
     h[9] &= M25;
     var w: u64[5] = [0; 5];
-    for i in 10 {
-        let p = POS[i];
-        let q2 = p / 64;
-        let r = p % 64;
-        w[q2] |= h[i] << r;
-        if r != 0 { w[q2 + 1] |= h[i] >> (64 - r); }
-    }
+    w[0] |= h[0];
+    w[0] |= h[1] << 26;
+    w[1] |= h[1] >> 38;
+    w[0] |= h[2] << 51;
+    w[1] |= h[2] >> 13;
+    w[1] |= h[3] << 13;
+    w[2] |= h[3] >> 51;
+    w[1] |= h[4] << 38;
+    w[2] |= h[4] >> 26;
+    w[2] |= h[5];
+    w[2] |= h[6] << 25;
+    w[3] |= h[6] >> 39;
+    w[2] |= h[7] << 51;
+    w[3] |= h[7] >> 13;
+    w[3] |= h[8] << 12;
+    w[4] |= h[8] >> 52;
+    w[3] |= h[9] << 38;
+    w[4] |= h[9] >> 26;
     var out: u8[32] = [0; 32];
-    for i in 32 { out[i] = (w[i / 8] >> (8 * (i % 8))) as! u8; }
+    for i in 32 { out[i] = (w[i >> 3] >> (8 * (i & 7))) as! u8; }
     return out;
 }
 
@@ -167,8 +186,8 @@ fn ladder(k: const u8[:], x1: Fe) -> Fe[2] {
     while t >= 0 {
         let kt: u64 = (k[t >> 3] >> (t & 7)) & 1;
         swap ^= kt;
-        cswap(x2, x3, swap);
-        cswap(z2, z3, swap);
+        cswap(x2, x3, 0 - swap);
+        cswap(z2, z3, 0 - swap);
         swap = kt;
         let a = add(x2, z2);
         let aa = sq(a);
@@ -185,8 +204,8 @@ fn ladder(k: const u8[:], x1: Fe) -> Fe[2] {
         z2 = mul(e, add(aa, mul121665(e)));
         t--;
     }
-    cswap(x2, x3, swap);
-    cswap(z2, z3, swap);
+    cswap(x2, x3, 0 - swap);
+    cswap(z2, z3, 0 - swap);
     var out: Fe[2] = [[0; 10], [0; 10]];
     out[0] = x2;
     out[1] = z2;
