@@ -27,6 +27,57 @@ root struct Server {
     write_keys: tls::DetailKeys = tls::DetailKeys {},
     out:        u8[>..]         = [],
     app:        u8[>..]         = [],
+    verified:   bool            = false,   // send the generated Ed25519 test chain and a real CertificateVerify
+    bad_sig:    bool            = false,   // ... but damage the signature
+}
+
+let PKI = embed_file("data/pki.txt");
+
+fn pki(name: const u8[:]) -> u8[>..] {
+    for line in split(PKI, '\n') {
+        let f = split(line, ' ');
+        if f.len == 2 && f[0] == name { return support::unhex(f[1]); }
+    }
+    print("missing ", name, "\n");
+    exit(2);
+}
+
+// Ed25519 signing (RFC 8032), for the test server only; it reuses the verifier's curve code.
+fn ed_sign(seed: const u8[:], msg: const u8[:]) -> u8[64] {
+    let h = sha512::hash512(seed);
+    var a: u8[32] = [0; 32];
+    for i in 32 { a[i] = h[i]; }
+    a[0] &= 248;
+    a[31] &= 127;
+    a[31] |= 64;
+    let d2 = ed25519::fadd(ed25519::curve_d(), ed25519::curve_d());
+    var ok = true;
+    let base = ed25519::decompress(ed25519::B_ENC[..], ok);
+    let pub = ed25519::encode(ed25519::scalar_mul(a, base, d2));
+    var st = sha512::init(64);
+    sha512::update(st, h[32..64]);
+    sha512::update(st, msg);
+    let r = ed25519::reduce_l(sha512::finish(st)[0..64]);
+    let big_r = ed25519::encode(ed25519::scalar_mul(r, base, d2));
+    var st2 = sha512::init(64);
+    sha512::update(st2, big_r);
+    sha512::update(st2, pub);
+    sha512::update(st2, msg);
+    let k = ed25519::reduce_l(sha512::finish(st2)[0..64]);
+    var prod: u64[65] = [0; 65];
+    for i in 32 { for j in 32 { prod[i + j] += (k[i] as u64) * (a[j] as u64); } }
+    for i in 32 { prod[i] += r[i]; }
+    var bytes: u8[64] = [0; 64];
+    var carry: u64    = 0;
+    for i in 64 {
+        let v = prod[i] + carry;
+        bytes[i] = (v & 255) as! u8;
+        carry = v >> 8;
+    }
+    let s_scalar = ed25519::reduce_l(bytes);
+    var sig: u8[64] = [0; 64];
+    for i in 32 { sig[i] = big_r[i]; sig[32 + i] = s_scalar[i]; }
+    return sig;
 }
 
 fn hs_msg(typ: i64, body: const u8[:]) -> u8[>..] {
@@ -89,21 +140,46 @@ fn server_flight(s: Server&, ch_record: const u8[:], suite: i64, send_ccs: bool)
     flight.append(ee);
     // A certificate list with one dummy entry and a CertificateVerify with a dummy signature: the client skips both.
     var cert: u8[>..] = [];
+    var cv:   u8[>..] = [];
     tls::detail_put_u8(cert, 0);
-    tls::detail_put_u24(cert, 3 + 4 + 2);
-    tls::detail_put_u24(cert, 4);
-    cert.append([1, 2, 3, 4]);
-    tls::detail_put_u16(cert, 0);
+    if s.verified {
+        let leaf = pki("ed_leaf");
+        let inter = pki("ed_inter");
+        tls::detail_put_u24(cert, (3 + leaf.len + 2) + (3 + inter.len + 2));
+        for c in [leaf[..], inter[..]] {
+            tls::detail_put_u24(cert, c.len);
+            cert.append(c);
+            tls::detail_put_u16(cert, 0);
+        }
+    } else {
+        tls::detail_put_u24(cert, 3 + 4 + 2);
+        tls::detail_put_u24(cert, 4);
+        cert.append([1, 2, 3, 4]);
+        tls::detail_put_u16(cert, 0);
+    }
     let cert_msg = hs_msg(11, cert);
     flight.append(cert_msg);
-    var cv: u8[>..] = [];
-    tls::detail_put_u16(cv, 0x0804);
-    tls::detail_put_u16(cv, 4);
-    cv.append([9, 9, 9, 9]);
-    let cv_msg = hs_msg(15, cv);
-    flight.append(cv_msg);
     sha256::update(s.transcript, ee);
     sha256::update(s.transcript, cert_msg);
+    if s.verified {
+        // CertificateVerify: Ed25519 over 64 spaces, the context string and the transcript hash so far.
+        var content: u8[>..] = [];
+        for i in 64 { content.push(0x20); }
+        content.append("TLS 1.3, server CertificateVerify");
+        content.push(0);
+        content.append(tls::detail_snapshot(s.transcript));
+        var sig = ed_sign(pki("ed_leaf_seed"), content);
+        if s.bad_sig { sig[10] ^= 1; }
+        tls::detail_put_u16(cv, 0x0807);
+        tls::detail_put_u16(cv, 64);
+        cv.append(sig);
+    } else {
+        tls::detail_put_u16(cv, 0x0804);
+        tls::detail_put_u16(cv, 4);
+        cv.append([9, 9, 9, 9]);
+    }
+    let cv_msg = hs_msg(15, cv);
+    flight.append(cv_msg);
     sha256::update(s.transcript, cv_msg);
     let fin_mac = tls::detail_finished_mac(s.s_hs, tls::detail_snapshot(s.transcript));
     let fin = hs_msg(20, fin_mac);
@@ -285,11 +361,43 @@ fn failures_test() {
     var conn3 = tls::ClientConnection { .. };
     var cfg = config_for(0x1303, false);
     cfg.insecure_skip_certificate_verification = false;
+    check("verification needs the current time", tls::client_init(conn3, cfg, "example.test", rnd).kind == tls::ErrorKind.CertificateNotVerified);
+    cfg.now = 1800000000;
+    var conn3b = tls::ClientConnection { .. };
+    check("verification needs a server name", tls::client_init(conn3b, cfg, "", rnd).kind == tls::ErrorKind.InvalidInput);
     check("init", tls::ok(tls::client_init(conn3, cfg, "example.test", rnd)));
     sent.clear();
     tls::write_tls(conn3, sent);
     server_flight(s3, sent, 0x1303, false);
-    expect_failure("certificate verification is not skipped by default", conn3, s3.out, tls::ErrorKind.CertificateNotVerified);
+    expect_failure("a dummy certificate is refused by default", conn3, s3.out, tls::ErrorKind.BadCertificate);
+
+    // A real chain: Ed25519 leaf and intermediate, trusted through an added anchor, with a real CertificateVerify.
+    let leaf_der = pki("ed_leaf");
+    let leaf = x509::parse(leaf_der);
+    let root = pki("ed_root");
+    for variant in 4 {
+        // 0 accepted, 1 damaged signature, 2 wrong name, 3 anchor missing
+        var sv = Server { .. };
+        sv.verified = true;
+        sv.bad_sig = variant == 1;
+        var cv = tls::ClientConnection { .. };
+        var vcfg = config_for(0x1303, false);
+        vcfg.insecure_skip_certificate_verification = false;
+        vcfg.bundled_roots = false;
+        vcfg.now = leaf.not_before + 5000;
+        check("init", tls::ok(tls::client_init(cv, vcfg, if variant == 2 { "other.example" } else { "test.example" }, rnd)));
+        if variant != 3 { tls::client_add_trust_anchor(cv, root); }
+        var first: u8[>..] = [];
+        tls::write_tls(cv, first);
+        server_flight(sv, first, 0x1303, false);
+        if variant == 0 {
+            check("a verified handshake completes", tls::ok(tls::read_tls(cv, sv.out)) && !tls::is_handshaking(cv));
+        } else if variant == 1 {
+            expect_failure("a damaged CertificateVerify is refused", cv, sv.out, tls::ErrorKind.BadSignature);
+        } else {
+            expect_failure("a wrong name or missing anchor is refused", cv, sv.out, tls::ErrorKind.BadCertificate);
+        }
+    }
 
     // Garbage and an unsupported HelloRetryRequest.
     var conn4 = tls::ClientConnection { .. };

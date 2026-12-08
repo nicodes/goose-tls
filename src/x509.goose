@@ -190,6 +190,11 @@ fn parse(data: const u8[:]) -> Cert {
     return c;
 }
 
+fn empty_tlv() -> der::Tlv {
+    let none: const u8[:] = "";
+    return der::Tlv { tag: 0, content: none, raw: none };
+}
+
 fn parse_extension(c: Cert&, oid: const u8[:], critical: bool, body: const u8[:]) -> bool {
     if same(oid, OID_BASIC_CONSTRAINTS[..]) {
         var r = der::reader(body);
@@ -203,7 +208,7 @@ fn parse_extension(c: Cert&, oid: const u8[:], critical: bool, body: const u8[:]
             var x = der::next(sr);
             if x.tag == der::BOOLEAN {
                 c.is_ca = x.content.len == 1 && x.content[0] != 0;
-                x = der::next(sr);
+                if !der::empty(sr) { x = der::next(sr); } else { x = empty_tlv(); }
             }
             if sr.ok && x.tag == der::INTEGER && x.content.len == 1 { c.path_len = x.content[0]; }
         }

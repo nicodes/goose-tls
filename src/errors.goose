@@ -21,8 +21,12 @@ enum ErrorKind {
     TooLarge,
     /// The peer sent a fatal alert.
     PeerAlert,
-    /// The certificate chain could not be checked: no certificate verifier is available.
+    /// The certificate chain could not be checked: Config.now is not set.
     CertificateNotVerified,
+    /// The server's certificate chain was refused (untrusted, expired, wrong name...); the detail says why.
+    BadCertificate,
+    /// The server's CertificateVerify signature did not verify, or uses an unsupported scheme.
+    BadSignature,
     /// The connection is closed or failed; no more data can be processed.
     Closed,
     /// The caller passed invalid input.
