@@ -25,8 +25,29 @@
 <div class="api-item" id="src-aes_gcm-encrypt"><code>fn encrypt(key: const u8[:], blk: const u8[:]) -&gt; u8[16]</code><p>AES-128 single-blk encryption (FIPS 197), used by tests and the GCM implementation.</p></div>
 <h2><code>src/chacha.goose</code></h2>
 <div class="api-item" id="src-chacha-xor"><code>fn xor(key: const u8[:], counter: u32, nonce: const u8[:], inp: const u8[:], out: u8[:])</code><p>ChaCha20 stream cipher (RFC 8439): XORs the keystream, from the given block counter, into out.</p></div>
+<h2><code>src/client.goose</code></h2>
+<div class="api-item" id="src-client-Config"><code>struct Config</code><p>What a client offers in its ClientHello and how it treats the server&#x27;s certificate.</p></div>
+<div class="api-item" id="src-client-config_default"><code>fn config_default() -&gt; Config</code><p>The default configuration: ChaCha20-Poly1305 and AES-128-GCM, x25519, and the usual extensions.</p></div>
+<div class="api-item" id="src-client-client_init"><code>fn client_init(c: ClientConnection&amp;, config: Config, server_name: const u8[:], random: const u8[:]) -&gt; Error</code><p>Starts a client connection to `server_name` in `c`. `random` holds 64 bytes from a cryptographically secure source: the 32-byte ClientHello random, then the 32-byte X25519 secret; compatibility mode needs 32 more for the session id. The ClientHello is queued for write_tls straight away.</p></div>
+<div class="api-item" id="src-client-read_tls"><code>fn read_tls(c: ClientConnection&amp;, data: const u8[:]) -&gt; Error</code><p>Feeds bytes received from the peer into the connection and processes every complete record. Returns the first error; after an error the connection is failed and a fatal alert is queued for write_tls.</p></div>
+<div class="api-item" id="src-client-write_tls"><code>fn write_tls(c: ClientConnection&amp;, out: u8[&gt;..]&amp;)</code><p>Appends the bytes waiting to be sent to the peer onto `out` and clears them.</p></div>
+<div class="api-item" id="src-client-is_handshaking"><code>fn is_handshaking(c: const ClientConnection&amp;) -&gt; bool</code><p>True while the handshake is still in progress.</p></div>
+<div class="api-item" id="src-client-is_failed"><code>fn is_failed(c: const ClientConnection&amp;) -&gt; bool { return c.state == DetailState.Failed; }</code><p>True when the connection has failed.</p></div>
+<div class="api-item" id="src-client-peer_closed"><code>fn peer_closed(c: const ClientConnection&amp;) -&gt; bool { return c.peer_closed_notify; }</code><p>True once the peer sent close_notify.</p></div>
+<div class="api-item" id="src-client-write_plaintext"><code>fn write_plaintext(c: ClientConnection&amp;, data: const u8[:]) -&gt; Error</code><p>Queues application data for the peer, in records of at most 16384 bytes. Only valid once the handshake is done.</p></div>
+<div class="api-item" id="src-client-read_plaintext"><code>fn read_plaintext(c: ClientConnection&amp;, out: u8[&gt;..]&amp;)</code><p>Moves the application data received so far onto `out`.</p></div>
+<div class="api-item" id="src-client-send_close_notify"><code>fn send_close_notify(c: ClientConnection&amp;)</code><p>Queues a close_notify alert.</p></div>
+<div class="api-item" id="src-client-alpn_protocol"><code>fn alpn_protocol(c: const ClientConnection&amp;) -&gt; const u8[:] { return c.alpn_selected[..]; }</code><p>The ALPN protocol the server selected, empty if none.</p></div>
+<div class="api-item" id="src-client-peer_certificates"><code>fn peer_certificates(c: const ClientConnection&amp;) -&gt; const u8[:] { return c.peer_certs[..]; }</code><p>The server&#x27;s certificate chain as the peer sent it: each certificate is a 3-byte big-endian length then its DER.</p></div>
+<h2><code>src/errors.goose</code></h2>
+<div class="api-item" id="src-errors-ErrorKind"><code>enum ErrorKind</code><p>What went wrong on a connection.</p></div>
+<div class="api-item" id="src-errors-Error"><code>struct Error</code><p>An error and a short description.</p></div>
+<div class="api-item" id="src-errors-ok"><code>fn ok(error: Error) -&gt; bool { return error.kind == ErrorKind.Ok; }</code><p>True when no error occurred.</p></div>
 <h2><code>src/poly1305.goose</code></h2>
 <div class="api-item" id="src-poly1305-mac"><code>fn mac(key: const u8[:], m: const u8[:]) -&gt; u8[16]</code><p>Poly1305 one-time authenticator (RFC 8439) of msg under a 32-byte key.</p></div>
+<h2><code>src/record.goose</code></h2>
+<div class="api-item" id="src-record-TLS_AES_128_GCM_SHA256"><code>let TLS_AES_128_GCM_SHA256: i64 = 0x1301;</code><p>TLS_AES_128_GCM_SHA256.</p></div>
+<div class="api-item" id="src-record-TLS_CHACHA20_POLY1305_SHA256"><code>let TLS_CHACHA20_POLY1305_SHA256: i64 = 0x1303;</code><p>TLS_CHACHA20_POLY1305_SHA256.</p></div>
 <h2><code>src/sha256.goose</code></h2>
 <div class="api-item" id="src-sha256-init"><code>fn init() -&gt; State</code><p>Starts an incremental SHA-256 computation.</p></div>
 <div class="api-item" id="src-sha256-update"><code>fn update(s: State&amp;, data: const u8[:])</code><p>Feeds more bytes into an incremental SHA-256 computation.</p></div>

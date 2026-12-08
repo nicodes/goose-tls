@@ -10,3 +10,8 @@ import .src.poly1305;
 import .src.aead;
 import .src.x25519;
 import .src.aes_gcm;
+import .src.wire;
+import .src.errors;
+import .src.keysched;
+import .src.record;
+import .src.client;

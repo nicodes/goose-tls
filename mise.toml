@@ -33,7 +33,7 @@ fi
 '''
 
 [tasks.build]
-description = "Build the library entry point and a native self-check program, then run it"
+description = "Build the library entry point and native programs (smoke check, RFC 8448 traces), then run them"
 run = "python tools/build.py"
 
 [tasks.test]
