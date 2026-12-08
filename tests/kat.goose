@@ -104,6 +104,10 @@ fn main() {
             var bad = copy(tg);
             bad[0] ^= 1;
             if aes_gcm::open(key, nonce, aad, ct, bad, back) { failed++; print("FAIL forged tag accepted ", name); } else { passed++; }
+        } else if kind == "sha512" {
+            check(name, sha512::hash512(support::unhex(f[2])), support::unhex(f[3]));
+        } else if kind == "sha384" {
+            check(name, sha512::hash384(support::unhex(f[2]))[0..48], support::unhex(f[3]));
         } else if kind == "sha256" {
             check(name, sha256::hash(support::unhex(f[2])), support::unhex(f[3]));
         } else if kind == "sha256rep" {

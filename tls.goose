@@ -15,3 +15,8 @@ import .src.errors;
 import .src.keysched;
 import .src.record;
 import .src.client;
+import .src.sha512;
+import .src.der;
+import .src.mont;
+import .src.rsa;
+import .src.x509;

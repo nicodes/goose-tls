@@ -3,8 +3,8 @@
 // Limbs are little-endian; n.len is the limb count N.
 namespace mont;
 
-// Up to 64 limbs (RSA-2048); nl is the limb count in use.
-struct Ctx { nl: i64, n0inv: u64, n: u64[64], rr: u64[64] }
+// Up to 128 limbs (RSA-4096); nl is the limb count in use.
+struct Ctx { nl: i64, n0inv: u64, n: u64[128], rr: u64[128] }
 
 fn from_be(b: const u8[:], nlimbs: i64) -> u64[>..] {
     var x: u64[>..] = [];
@@ -56,7 +56,7 @@ fn dbl_mod(x: u64[:], n: const u64[:]) {
 }
 
 fn init(n: const u64[:]) -> Ctx {
-    var c = Ctx { nl: n.len, n0inv: 0, n: [0; 64], rr: [0; 64] };
+    var c = Ctx { nl: n.len, n0inv: 0, n: [0; 128], rr: [0; 128] };
     for i in n.len { c.n[i] = n[i]; }
     // -n^-1 mod 2^32 by Newton's iteration.
     var inv: u64 = 1;
@@ -122,4 +122,36 @@ fn rsa_e65537(c: const Ctx&, s: const u64[:]) -> u64[>..] {
     one[0] = 1;
     mul(c, x, y, one, t);            // leave Montgomery form
     return x;
+}
+
+// s^e mod n for a public exponent e >= 1 (left-to-right square and multiply, in Montgomery form).
+fn pow_small(c: const Ctx&, s: const u64[:], e: u64) -> u64[>..] {
+    let nn = c.nl;
+    var t: u64[>..] = [];
+    t.resize(nn + 2, 0);
+    var sm: u64[>..] = [];
+    sm.resize(nn, 0);
+    var x: u64[>..] = [];
+    x.resize(nn, 0);
+    var y: u64[>..] = [];
+    y.resize(nn, 0);
+    mul(c, sm, s, c.rr[0..nn], t);
+    for j in nn { x[j] = sm[j]; }
+    var top = 63;
+    while top > 0 && ((e >> top) & 1) == 0 { top--; }
+    var bit = top - 1;
+    while bit >= 0 {
+        mul(c, y, x, x, t);
+        for j in nn { x[j] = y[j]; }
+        if ((e >> bit) & 1) == 1 {
+            mul(c, y, x, sm, t);
+            for j in nn { x[j] = y[j]; }
+        }
+        bit--;
+    }
+    var one: u64[>..] = [];
+    one.resize(nn, 0);
+    one[0] = 1;
+    mul(c, y, x, one, t);
+    return y;
 }

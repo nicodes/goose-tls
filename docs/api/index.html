@@ -39,6 +39,11 @@
 <div class="api-item" id="src-client-send_close_notify"><code>fn send_close_notify(c: ClientConnection&amp;)</code><p>Queues a close_notify alert.</p></div>
 <div class="api-item" id="src-client-alpn_protocol"><code>fn alpn_protocol(c: const ClientConnection&amp;) -&gt; const u8[:] { return c.alpn_selected[..]; }</code><p>The ALPN protocol the server selected, empty if none.</p></div>
 <div class="api-item" id="src-client-peer_certificates"><code>fn peer_certificates(c: const ClientConnection&amp;) -&gt; const u8[:] { return c.peer_certs[..]; }</code><p>The server&#x27;s certificate chain as the peer sent it: each certificate is a 3-byte big-endian length then its DER.</p></div>
+<h2><code>src/der.goose</code></h2>
+<div class="api-item" id="src-der-Tlv"><code>struct Tlv</code><p>One decoded element: its tag, its content, and the complete encoding including the header.</p></div>
+<div class="api-item" id="src-der-next"><code>fn next(r: Reader&amp;) -&gt; Tlv</code><p>Reads the next element. Tags above 30 and indefinite or over-long lengths are malformed.</p></div>
+<div class="api-item" id="src-der-expect"><code>fn expect(r: Reader&amp;, tag: i64) -&gt; Tlv</code><p>Reads the next element and requires the given tag; otherwise the reader fails.</p></div>
+<div class="api-item" id="src-der-unsigned_integer"><code>fn unsigned_integer(t: Tlv, r: Reader&amp;) -&gt; const u8[:]</code><p>The big-endian magnitude of a non-negative INTEGER, without its leading zero byte.</p></div>
 <h2><code>src/errors.goose</code></h2>
 <div class="api-item" id="src-errors-ErrorKind"><code>enum ErrorKind</code><p>What went wrong on a connection.</p></div>
 <div class="api-item" id="src-errors-Error"><code>struct Error</code><p>An error and a short description.</p></div>
@@ -48,6 +53,11 @@
 <h2><code>src/record.goose</code></h2>
 <div class="api-item" id="src-record-TLS_AES_128_GCM_SHA256"><code>let TLS_AES_128_GCM_SHA256: i64 = 0x1301;</code><p>TLS_AES_128_GCM_SHA256.</p></div>
 <div class="api-item" id="src-record-TLS_CHACHA20_POLY1305_SHA256"><code>let TLS_CHACHA20_POLY1305_SHA256: i64 = 0x1303;</code><p>TLS_CHACHA20_POLY1305_SHA256.</p></div>
+<h2><code>src/rsa.goose</code></h2>
+<div class="api-item" id="src-rsa-digest"><code>fn digest(alg: i64, data: const u8[:]) -&gt; u8[64]</code><p>The digest of data for a SHA-2 size (256, 384 or 512), in the first digest_len bytes.</p></div>
+<div class="api-item" id="src-rsa-digest_len"><code>fn digest_len(alg: i64) -&gt; i64 { return if alg == 256 { 32 } else if alg == 384 { 48 } else { 64 }; }</code><p>The digest length in bytes for a SHA-2 size.</p></div>
+<div class="api-item" id="src-rsa-verify_pkcs1"><code>fn verify_pkcs1(spki_key: const u8[:], alg: i64, msg: const u8[:], sig: const u8[:]) -&gt; bool</code><p>Verifies an RSASSA-PKCS1-v1_5 signature over msg with the SHA-2 size `alg` (256, 384 or 512). `spki_key` is the DER RSAPublicKey from a SubjectPublicKeyInfo.</p></div>
+<div class="api-item" id="src-rsa-verify_pss"><code>fn verify_pss(spki_key: const u8[:], alg: i64, msg: const u8[:], sig: const u8[:]) -&gt; bool</code><p>Verifies an RSASSA-PSS signature (MGF1 with the same hash, salt as long as the digest, as TLS 1.3 requires).</p></div>
 <h2><code>src/sha256.goose</code></h2>
 <div class="api-item" id="src-sha256-init"><code>fn init() -&gt; State</code><p>Starts an incremental SHA-256 computation.</p></div>
 <div class="api-item" id="src-sha256-update"><code>fn update(s: State&amp;, data: const u8[:])</code><p>Feeds more bytes into an incremental SHA-256 computation.</p></div>
@@ -56,9 +66,21 @@
 <div class="api-item" id="src-sha256-hmac"><code>fn hmac(key: const u8[:], data: const u8[:]) -&gt; u8[32]</code><p>HMAC-SHA256 of data under key (RFC 2104).</p></div>
 <div class="api-item" id="src-sha256-hkdf_extract"><code>fn hkdf_extract(salt: const u8[:], ikm: const u8[:]) -&gt; u8[32] { return hmac(salt, ikm); }</code><p>HKDF-Extract with SHA-256 (RFC 5869): the pseudorandom key for salt and input keying material.</p></div>
 <div class="api-item" id="src-sha256-hkdf_expand"><code>fn hkdf_expand(prk: const u8[:], info: const u8[:], out: u8[:])</code><p>HKDF-Expand with SHA-256 (RFC 5869): fills out from the pseudorandom key and info.</p></div>
+<h2><code>src/sha512.goose</code></h2>
+<div class="api-item" id="src-sha512-init"><code>fn init(out_len: i64) -&gt; State</code><p>Starts an incremental SHA-512 (out_len 64) or SHA-384 (out_len 48) computation.</p></div>
+<div class="api-item" id="src-sha512-update"><code>fn update(s: State&amp;, data: const u8[:])</code><p>Feeds more bytes into an incremental SHA-512 or SHA-384 computation.</p></div>
+<div class="api-item" id="src-sha512-finish"><code>fn finish(s: State&amp;) -&gt; u8[64]</code><p>Completes the computation and returns the digest in the first out_len bytes of the result.</p></div>
+<div class="api-item" id="src-sha512-hash512"><code>fn hash512(data: const u8[:]) -&gt; u8[64]</code><p>SHA-512 of data.</p></div>
+<div class="api-item" id="src-sha512-hash384"><code>fn hash384(data: const u8[:]) -&gt; u8[64]</code><p>SHA-384 of data, in the first 48 bytes of the result.</p></div>
 <h2><code>src/x25519.goose</code></h2>
 <div class="api-item" id="src-x25519-scalarmult"><code>fn scalarmult(scalar: const u8[:], point: const u8[:]) -&gt; u8[32]</code><p>X25519 (RFC 7748): the shared secret from a 32-byte scalar and a peer public key.</p></div>
 <div class="api-item" id="src-x25519-base"><code>fn base(scalar: const u8[:]) -&gt; u8[32]</code><p>X25519 public key for a 32-byte secret scalar.</p></div>
+<h2><code>src/x509.goose</code></h2>
+<div class="api-item" id="src-x509-Cert"><code>struct Cert</code><p>A parsed certificate. Every slice points into the DER bytes passed to parse.</p></div>
+<div class="api-item" id="src-x509-blank"><code>fn blank(data: const u8[:]) -&gt; Cert</code><p>A Cert with every field empty, over the given bytes.</p></div>
+<div class="api-item" id="src-x509-parse_time"><code>fn parse_time(t: der::Tlv, ok: bool&amp;) -&gt; i64</code><p>Seconds since the Unix epoch for a DER UTCTime or GeneralizedTime in the form that RFC 5280 requires (ending in Z).</p></div>
+<div class="api-item" id="src-x509-parse"><code>fn parse(data: const u8[:]) -&gt; Cert</code><p>Parses one DER certificate. The result&#x27;s ok flag is false when anything is malformed or an unknown critical extension, or a name constraint, is present (name constraints are not supported, so such a chain is refused).</p></div>
+<div class="api-item" id="src-x509-can_sign_certs"><code>fn can_sign_certs(c: const Cert&amp;) -&gt; bool { return c.key_usage &lt; 0 || (c.key_usage &amp; 0x04) != 0; }</code><p>True when the certificate&#x27;s key may sign certificates (keyCertSign, bit 5, if a key usage is present).</p></div>
 </main>
 </body>
 </html>
