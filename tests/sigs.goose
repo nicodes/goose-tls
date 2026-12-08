@@ -43,17 +43,17 @@ fn main() {
     let s = support::unhex("f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8");
     let sig = der_sig(r, s);
     let digest = sha256::hash("sample");
-    check("P-256 sample verifies", p256::verify(q, digest[..], sig));
+    check("P-256 sample verifies", ecdsa::verify(256, q, digest[..], sig));
     var bad_digest = sha256::hash("sampl3");
-    check("P-256 other message fails", !p256::verify(q, bad_digest[..], sig));
+    check("P-256 other message fails", !ecdsa::verify(256, q, bad_digest[..], sig));
     var bad_s = support::unhex("f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda9");
-    check("P-256 altered s fails", !p256::verify(q, digest[..], der_sig(r, bad_s)));
+    check("P-256 altered s fails", !ecdsa::verify(256, q, digest[..], der_sig(r, bad_s)));
     var bad_q: u8[>..] = [];
     bad_q.append(q);
     bad_q[40] ^= 1;
-    check("P-256 point off the curve fails", !p256::verify(bad_q, digest[..], sig));
+    check("P-256 point off the curve fails", !ecdsa::verify(256, bad_q, digest[..], sig));
     var t0 = clock_ns();
-    for i in 5 { p256::verify(q, digest[..], sig); }
+    for i in 5 { ecdsa::verify(256, q, digest[..], sig); }
     print("P-256 verify: ", (clock_ns() - t0) / 5000000, " ms each\n");
 
     // RFC 8032 section 7.1, tests 1 and 2.

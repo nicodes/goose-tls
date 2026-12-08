@@ -5,7 +5,7 @@ import std;
 import .der;
 import .x509;
 import .rsa;
-import .p256;
+import .ecdsa;
 import .ed25519;
 import .sha256;
 import .sha512;
@@ -117,14 +117,15 @@ fn signature_ok(issuer: const x509::Cert&, cert: const x509::Cert&) -> Reason {
         if !same_oid(issuer.spki_alg, x509::OID_RSA_ENCRYPTION[..]) { return Reason.Unsupported; }
         return if rsa::verify_pkcs1(issuer.spki_key, rsa_bits, cert.tbs, cert.signature) { Reason.Ok } else { Reason.BadSignature };
     }
-    var ec_bits = 0;
-    if same_oid(alg, x509::OID_ECDSA_SHA256[..]) { ec_bits = 256; }
-    if same_oid(alg, x509::OID_ECDSA_SHA384[..]) { ec_bits = 384; }
-    if ec_bits != 0 {
-        let p256_params: u8[10] = [0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
-        if !same_oid(issuer.spki_alg, x509::OID_EC_PUBLIC_KEY[..]) || issuer.spki_params != p256_params[..] { return Reason.Unsupported; }
-        let d = rsa::digest(ec_bits, cert.tbs);
-        return if p256::verify(issuer.spki_key, d[0..rsa::digest_len(ec_bits)], cert.signature) { Reason.Ok } else { Reason.BadSignature };
+    var hash_bits = 0;
+    if same_oid(alg, x509::OID_ECDSA_SHA256[..]) { hash_bits = 256; }
+    if same_oid(alg, x509::OID_ECDSA_SHA384[..]) { hash_bits = 384; }
+    if same_oid(alg, x509::OID_ECDSA_SHA512[..]) { hash_bits = 512; }
+    if hash_bits != 0 {
+        let curve = x509::ec_bits(issuer.spki_params);
+        if !same_oid(issuer.spki_alg, x509::OID_EC_PUBLIC_KEY[..]) || curve == 0 { return Reason.Unsupported; }
+        let d = rsa::digest(hash_bits, cert.tbs);
+        return if ecdsa::verify(curve, issuer.spki_key, d[0..rsa::digest_len(hash_bits)], cert.signature) { Reason.Ok } else { Reason.BadSignature };
     }
     if same_oid(alg, x509::OID_ED25519[..]) {
         if !same_oid(issuer.spki_alg, x509::OID_ED25519[..]) { return Reason.Unsupported; }

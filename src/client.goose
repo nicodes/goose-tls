@@ -61,7 +61,7 @@ fn config_default() -> Config {
     c.cipher_suites.push(TLS_CHACHA20_POLY1305_SHA256);
     c.cipher_suites.push(TLS_AES_128_GCM_SHA256);
     c.groups.push(0x001d);
-    for s in [0x0403, 0x0804, 0x0805, 0x0806, 0x0807] { c.signature_schemes.push(s); }
+    for s in [0x0403, 0x0503, 0x0804, 0x0805, 0x0806, 0x0807] { c.signature_schemes.push(s); }
     for e in [DETAIL_EXT_SERVER_NAME, DETAIL_EXT_SUPPORTED_GROUPS, DETAIL_EXT_SIGNATURE_ALGORITHMS, DETAIL_EXT_SUPPORTED_VERSIONS, DETAIL_EXT_KEY_SHARE, DETAIL_EXT_PSK_KEY_EXCHANGE_MODES, DETAIL_EXT_ALPN] {
         c.extensions.push(e);
     }
@@ -372,10 +372,11 @@ fn detail_check_certificate(c: ClientConnection&) -> Error {
     if scheme == 0x0804 || scheme == 0x0805 || scheme == 0x0806 {
         let bits = if scheme == 0x0804 { 256 } else if scheme == 0x0805 { 384 } else { 512 };
         good = leaf.spki_alg == x509::OID_RSA_ENCRYPTION[..] && rsa::verify_pss(leaf.spki_key, bits, content[..], c.verify_sig[..]);
-    } else if scheme == 0x0403 {
-        let p256_params: u8[10] = [0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
-        let d = sha256::hash(content[..]);
-        good = leaf.spki_alg == x509::OID_EC_PUBLIC_KEY[..] && leaf.spki_params == p256_params[..] && p256::verify(leaf.spki_key, d[..], c.verify_sig[..]);
+    } else if scheme == 0x0403 || scheme == 0x0503 {
+        let curve = if scheme == 0x0403 { 256 } else { 384 };
+        let d = rsa::digest(curve, content[..]);
+        good = leaf.spki_alg == x509::OID_EC_PUBLIC_KEY[..] && x509::ec_bits(leaf.spki_params) == curve
+               && ecdsa::verify(curve, leaf.spki_key, d[0..rsa::digest_len(curve)], c.verify_sig[..]);
     } else if scheme == 0x0807 {
         good = leaf.spki_alg == x509::OID_ED25519[..] && ed25519::verify(leaf.spki_key, content[..], c.verify_sig[..]);
     } else {

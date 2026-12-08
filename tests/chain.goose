@@ -93,7 +93,7 @@ fn main() {
     let ec_der = field("ec_leaf");
     let ec = x509::parse(ec_der);
     let digest = sha256::hash(message);
-    check("ECDSA P-256 signature from openssl", p256::verify(ec.spki_key, digest[..], field("ec_sig")));
+    check("ECDSA P-256 signature from openssl", ecdsa::verify(256, ec.spki_key, digest[..], field("ec_sig")));
     let rsa_der = field("rsa_leaf");
     let rsa_leaf = x509::parse(rsa_der);
     check("RSA-PSS signature from openssl", rsa::verify_pss(rsa_leaf.spki_key, 256, message, field("rsa_pss_sig")));
