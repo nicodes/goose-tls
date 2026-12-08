@@ -92,6 +92,30 @@ def compile_asm(cc, c_file, out_dir):
     return asm.read_text(encoding="utf-8", errors="replace")
 
 
+ABORT_CALL = re.compile(r"\b(?:call[a-z]*|bl)\b.*(?:gs_(?:abort|[a-z_]*fail)|_?_?stack_chk_fail|__report_rangecheckfailure|__security_check_cookie)")
+
+
+def reaches_abort(body, labels, start, hops=3):
+    """True when the straight-line code at labels[start] (following up to `hops` unconditional jumps) calls an abort routine."""
+    at = start
+    for _ in range(hops + 1):
+        window = [l for l in body[at + 1:at + 40] if not re.match(r"^\s*(?:#|\.|[A-Za-z_.$][\w$.@]*:|;)", l)][:14]
+        for line in window:
+            if ABORT_CALL.search(line):
+                return True
+            m = re.match(r"^\s*(?:jmp|b)\s+(?P<target>\S+)\s*$", line)
+            if m:
+                at = labels.get(m.group("target"))
+                break
+            if re.match(r"^\s*(?:ret|retq)\b", line):
+                return False
+        else:
+            return False
+        if at is None:
+            return False
+    return False
+
+
 def classify(body):
     """Count the conditional jumps of one function by kind: back-edges (loops), abort paths, loop exits, and the rest.
 
@@ -125,12 +149,9 @@ def classify(body):
         if t is not None and t < index:
             counts["back_edge"] += 1
             continue
-        if t is not None:
-            window = [l for l in body[t + 1:t + 40] if not re.match(r"^\s*(?:#|\.|[A-Za-z_.$][\w$.@]*:|;)", l)][:8]
-            end = next((n for n, l in enumerate(window) if re.match(r"^\s*(?:ret|retq|jmp|b)\b", l)), len(window))
-            if any(re.search(r"\b(?:call[a-z]*|bl)\b.*(?:gs_(?:abort|[a-z_]*fail)|_?_?stack_chk_fail|__report_rangecheckfailure|__security_check_cookie)", l) for l in window[:end + 1]):
-                counts["abort"] += 1
-                continue
+        if t is not None and reaches_abort(body, labels, t):
+            counts["abort"] += 1
+            continue
         # A loop guard: the target lies beyond a whole loop (a back-edge after this branch to a label after it), as in
         # `if (n < 2) skip the loop`; the compared value is the loop bound.
         if t is not None and any(index < j < t and tj is not None and index < tj <= j for j, tj in jump_targets
