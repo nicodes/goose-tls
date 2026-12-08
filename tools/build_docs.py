@@ -93,15 +93,24 @@ HOME = """<h1>goose-tls</h1>
 </ul>
 """
 
-START = """<h1>Quickstart</h1>
-<p>Install Goose 2026.4 (or use <code>mise use github:aardappel/goose@2026.4</code>), then import the library at a git ref in your program's root file:</p>
-<pre><code>import tls from "nicodes/goose-tls@main";
+def snippet(name):
+    return escape((ROOT / "docs" / "code" / name).read_text(encoding="utf-8").rstrip())
 
-fn main() {
-    print(tls::version());
-}</code></pre>
-<p>Pin a commit or a tag instead of <code>main</code> for reproducible builds.</p>
+
+def start_page():
+    return f"""<h1>Quickstart</h1>
+<p>Install Goose 2026.4 (or use <code>mise use github:aardappel/goose@2026.4</code>), then import the library at a git ref in your program's root file. Pin a commit or a tag instead of <code>main</code> for reproducible builds.</p>
+<h2>A client connection</h2>
+<p>goose-tls is sans-IO, like Rust's <code>rustls</code>: you move bytes between the connection and your transport, and the library never opens a socket. <code>ClientConnection</code> is a root struct, so declare it as a local or global <code>var</code>. <code>write_tls</code> returns the bytes to send; <code>read_tls</code> takes the bytes you received. After the handshake, <code>write_plaintext</code> queues application data and <code>read_plaintext</code> returns what the peer sent.</p>
+<pre><code>{snippet("client.goose")}</code></pre>
+<h2>Randomness</h2>
+<p>The connection takes its random bytes as an argument so the core stays free of operating-system calls. Pass bytes from your system's cryptographically secure source; goose-tls does not check where they come from.</p>
+<h2>Certificates</h2>
+<p>Certificate chain verification is not implemented yet. With the default configuration a handshake therefore stops with <code>ErrorKind.CertificateNotVerified</code> once the server's certificate arrives, instead of trusting it. <code>Config.insecure_skip_certificate_verification</code> exists for protocol tests and must not be used to talk to real servers.</p>
+<h2>What is supported</h2>
+<p>TLS 1.3 only; <code>TLS_CHACHA20_POLY1305_SHA256</code> and <code>TLS_AES_128_GCM_SHA256</code>; x25519 key exchange; no HelloRetryRequest, no client certificates, no session resumption. The record layer, key schedule and handshake reproduce the byte-for-byte traces of RFC 8448 sections 3 and 7.</p>
 """
+
 
 CONTRIBUTE = """<h1>Contributing</h1>
 <pre><code>mise run help    # list the tasks, works offline
@@ -130,7 +139,7 @@ def api_page():
 
 
 def build():
-    bodies = {"": HOME, "start": START, "api": api_page(), "contribute": CONTRIBUTE}
+    bodies = {"": HOME, "start": start_page(), "api": api_page(), "contribute": CONTRIBUTE}
     files = {"assets/site.css": CSS, ".nojekyll": ""}
     for slug, body in bodies.items():
         label, description = PAGES[slug]
@@ -166,6 +175,32 @@ def check_links(files):
     return errors
 
 
+def check_snippets():
+    """Type-check each docs/code snippet against this checkout, importing the library from the repository root."""
+    import shutil
+    import subprocess
+
+    staging = ROOT / ".docs-check"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir()
+    errors = []
+    try:
+        for source in sorted((ROOT / "docs" / "code").glob("*.goose")):
+            text = source.read_text(encoding="utf-8")
+            pinned = re.findall(r'import tls from "nicodes/goose-tls@[^"]*";', text)
+            if len(pinned) != 1:
+                errors.append(f"{source.name} must import goose-tls once from a git ref")
+                continue
+            target = staging / source.name
+            target.write_text(text.replace(pinned[0], 'import tls from "..";'), encoding="utf-8", newline="\n")
+            result = subprocess.run(["goose", "check", "--offline", str(target)], cwd=ROOT, capture_output=True, text=True)
+            if result.returncode != 0:
+                errors.append(f"{source.name} does not type-check:\n{result.stdout}{result.stderr}")
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return errors
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -177,6 +212,7 @@ def main():
             target = DOCS / path
             if not target.exists() or target.read_text(encoding="utf-8") != text:
                 errors.append(f"docs/{path} is stale; run python tools/build_docs.py")
+        errors += check_snippets()
         documented = [name for _, _, name, _, doc in api_items() if doc]
         if not documented:
             errors.append("the API outline is empty")
