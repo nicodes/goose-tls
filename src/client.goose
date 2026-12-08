@@ -1,0 +1,547 @@
+// The TLS 1.3 client handshake state machine. Sans-IO: the caller feeds received bytes in with read_tls and
+// takes the bytes to send out with write_tls. Nothing here touches a socket.
+namespace tls;
+import std;
+
+let DETAIL_EXT_SERVER_NAME:            i64 = 0;
+let DETAIL_EXT_SUPPORTED_GROUPS:       i64 = 10;
+let DETAIL_EXT_SIGNATURE_ALGORITHMS:   i64 = 13;
+let DETAIL_EXT_ALPN:                   i64 = 16;
+let DETAIL_EXT_PSK_KEY_EXCHANGE_MODES: i64 = 45;
+let DETAIL_EXT_SUPPORTED_VERSIONS:     i64 = 43;
+let DETAIL_EXT_KEY_SHARE:              i64 = 51;
+let DETAIL_EXT_RECORD_SIZE_LIMIT:      i64 = 28;
+let DETAIL_EXT_SESSION_TICKET:         i64 = 35;
+let DETAIL_EXT_RENEGOTIATION_INFO:     i64 = 0xff01;
+
+let DETAIL_HS_CLIENT_HELLO:         i64 = 1;
+let DETAIL_HS_SERVER_HELLO:         i64 = 2;
+let DETAIL_HS_NEW_SESSION_TICKET:   i64 = 4;
+let DETAIL_HS_ENCRYPTED_EXTENSIONS: i64 = 8;
+let DETAIL_HS_CERTIFICATE:          i64 = 11;
+let DETAIL_HS_CERTIFICATE_REQUEST:  i64 = 13;
+let DETAIL_HS_CERTIFICATE_VERIFY:   i64 = 15;
+let DETAIL_HS_FINISHED:             i64 = 20;
+let DETAIL_HS_KEY_UPDATE:           i64 = 24;
+
+let DETAIL_HELLO_RETRY_REQUEST_RANDOM: u8[32] = [
+    0xCF, 0x21, 0xAD, 0x74, 0xE5, 0x9A, 0x61, 0x11, 0xBE, 0x1D, 0x8C, 0x02, 0x1E, 0x65, 0xB8, 0x91,
+    0xC2, 0xA2, 0x11, 0x16, 0x7A, 0xBB, 0x8C, 0x5E, 0x07, 0x9E, 0x09, 0xE2, 0xC8, 0xA8, 0x33, 0x9C,
+];
+
+/// What a client offers in its ClientHello and how it treats the server's certificate.
+struct Config {
+    /// Cipher suites in preference order: TLS_CHACHA20_POLY1305_SHA256 and TLS_AES_128_GCM_SHA256 are supported.
+    cipher_suites: i64[..8] = [],
+    /// Supported groups (only 0x001d, x25519, can be negotiated).
+    groups: i64[..16] = [],
+    /// Signature schemes offered for the server's CertificateVerify.
+    signature_schemes: i64[..32] = [],
+    /// The extensions to send, by extension type, in order.
+    extensions: i64[..24] = [],
+    /// Application protocols for ALPN, comma separated, such as "h2,http/1.1"; empty to omit.
+    alpn: u8[..128] = [],
+    /// psk_key_exchange_modes values to send (1 is psk_dhe_ke).
+    psk_modes: i64[..4] = [],
+    /// The record_size_limit value to send when that extension is listed.
+    record_size_limit: i64 = 16385,
+    /// Send a 32-byte legacy session id and a dummy change_cipher_spec record before the client Finished, as middleboxes expect.
+    compatibility_mode: bool = false,
+    /// Skip checking the server's certificate chain and signature. Insecure: only for protocol tests.
+    insecure_skip_certificate_verification: bool = false,
+}
+
+/// The default configuration: ChaCha20-Poly1305 and AES-128-GCM, x25519, and the usual extensions.
+fn config_default() -> Config {
+    var c = Config {};
+    c.cipher_suites.push(TLS_CHACHA20_POLY1305_SHA256);
+    c.cipher_suites.push(TLS_AES_128_GCM_SHA256);
+    c.groups.push(0x001d);
+    for s in [0x0403, 0x0804, 0x0805, 0x0806, 0x0807] { c.signature_schemes.push(s); }
+    for e in [DETAIL_EXT_SERVER_NAME, DETAIL_EXT_SUPPORTED_GROUPS, DETAIL_EXT_SIGNATURE_ALGORITHMS, DETAIL_EXT_SUPPORTED_VERSIONS, DETAIL_EXT_KEY_SHARE, DETAIL_EXT_PSK_KEY_EXCHANGE_MODES, DETAIL_EXT_ALPN] {
+        c.extensions.push(e);
+    }
+    c.psk_modes.push(1);
+    return c;
+}
+
+enum DetailState {
+    WaitServerHello,
+    WaitEncryptedExtensions,
+    WaitCertificate,
+    WaitCertificateVerify,
+    WaitFinished,
+    Connected,
+    Failed,
+}
+
+/// A client connection: feed received bytes to read_tls, send what write_tls returns. Declare it as a local or
+/// global `var conn = ClientConnection { .. };` and start it with client_init.
+root struct ClientConnection {
+    config:             Config        = Config {},
+    server_name:        u8[>..]       = [],
+    state:              DetailState   = DetailState.WaitServerHello,
+    suite:              i64           = 0,
+    inbuf:              u8[>..]       = [],
+    hs_buf:             u8[>..]       = [],
+    outbuf:             u8[>..]       = [],
+    app_in:             u8[>..]       = [],
+    transcript:         sha256::State = sha256::init(),
+    client_random:      u8[32]        = [0; 32],
+    session_id:         u8[>..]       = [],
+    kx_secret:          u8[32]        = [0; 32],
+    handshake_secret:   u8[32]        = [0; 32],
+    client_hs_secret:   u8[32]        = [0; 32],
+    server_hs_secret:   u8[32]        = [0; 32],
+    client_ap_secret:   u8[32]        = [0; 32],
+    server_ap_secret:   u8[32]        = [0; 32],
+    resumption_master:  u8[32]        = [0; 32],
+    read_keys:          DetailKeys    = DetailKeys {},
+    write_keys:         DetailKeys    = DetailKeys {},
+    peer_certs:         u8[>..]       = [],
+    verify_scheme:      i64           = 0,
+    verify_sig:         u8[>..]       = [],
+    verify_hash:        u8[32]        = [0; 32],
+    alpn_selected:      u8[>..]       = [],
+    peer_closed_notify: bool          = false,
+    error:              Error         = Error {},
+}
+
+fn detail_sni(out: u8[>..]&, name: const u8[:]) {
+    let a = detail_begin_len(out, 2);
+    detail_put_u8(out, 0);
+    let b = detail_begin_len(out, 2);
+    out.append(name);
+    detail_end_len(out, b, 2);
+    detail_end_len(out, a, 2);
+}
+
+fn detail_build_client_hello(conn: ClientConnection&, random: const u8[:]) -> u8[>..] {
+    var m: u8[>..] = [];
+    detail_put_u8(m, DETAIL_HS_CLIENT_HELLO);
+    let hs_len = detail_begin_len(m, 3);
+    detail_put_u16(m, 0x0303);
+    m.append(random[0..32]);
+    if conn.config.compatibility_mode {
+        detail_put_u8(m, 32);
+        m.append(conn.session_id);
+    } else {
+        detail_put_u8(m, 0);
+    }
+    detail_put_u16(m, conn.config.cipher_suites.len * 2);
+    for s in conn.config.cipher_suites { detail_put_u16(m, s); }
+    detail_put_u8(m, 1);
+    detail_put_u8(m, 0);
+    let ext_len = detail_begin_len(m, 2);
+    for ext in conn.config.extensions {
+        detail_put_u16(m, ext);
+        let body = detail_begin_len(m, 2);
+        if ext == DETAIL_EXT_SERVER_NAME {
+            detail_sni(m, conn.server_name);
+        } else if ext == DETAIL_EXT_SUPPORTED_GROUPS {
+            detail_put_u16(m, conn.config.groups.len * 2);
+            for g in conn.config.groups { detail_put_u16(m, g); }
+        } else if ext == DETAIL_EXT_SIGNATURE_ALGORITHMS {
+            detail_put_u16(m, conn.config.signature_schemes.len * 2);
+            for s in conn.config.signature_schemes { detail_put_u16(m, s); }
+        } else if ext == DETAIL_EXT_SUPPORTED_VERSIONS {
+            detail_put_u8(m, 2);
+            detail_put_u16(m, 0x0304);
+        } else if ext == DETAIL_EXT_KEY_SHARE {
+            let pub = x25519::base(conn.kx_secret);
+            detail_put_u16(m, 36);
+            detail_put_u16(m, 0x001d);
+            detail_put_u16(m, 32);
+            m.append(pub);
+        } else if ext == DETAIL_EXT_PSK_KEY_EXCHANGE_MODES {
+            detail_put_u8(m, conn.config.psk_modes.len);
+            for p in conn.config.psk_modes { detail_put_u8(m, p); }
+        } else if ext == DETAIL_EXT_ALPN {
+            let list = detail_begin_len(m, 2);
+            var start = 0;
+            let a = conn.config.alpn;
+            for i in a.len + 1 {
+                if i == a.len || a[i] == ',' {
+                    detail_put_u8(m, i - start);
+                    m.append(a[start..i]);
+                    start = i + 1;
+                }
+            }
+            detail_end_len(m, list, 2);
+        } else if ext == DETAIL_EXT_RENEGOTIATION_INFO {
+            detail_put_u8(m, 0);
+        } else if ext == DETAIL_EXT_RECORD_SIZE_LIMIT {
+            detail_put_u16(m, conn.config.record_size_limit);
+        }
+        // session_ticket (35) is an empty extension.
+        detail_end_len(m, body, 2);
+    }
+    detail_end_len(m, ext_len, 2);
+    detail_end_len(m, hs_len, 3);
+    return m;
+}
+
+/// Starts a client connection to `server_name` in `c`. `random` holds 64 bytes from a cryptographically secure
+/// source: the 32-byte ClientHello random, then the 32-byte X25519 secret; compatibility mode needs 32 more for the
+/// session id. The ClientHello is queued for write_tls straight away.
+fn client_init(c: ClientConnection&, config: Config, server_name: const u8[:], random: const u8[:]) -> Error {
+    c.config = config;
+    if random.len < 64 || (config.compatibility_mode && random.len < 96) {
+        return detail_error(ErrorKind.InvalidInput, "random must hold 64 bytes (96 in compatibility mode)");
+    }
+    if config.cipher_suites.len == 0 { return detail_error(ErrorKind.InvalidInput, "no cipher suites"); }
+    c.server_name.append(server_name);
+    for i in 32 { c.client_random[i] = random[i]; }
+    for i in 32 { c.kx_secret[i] = random[32 + i]; }
+    if config.compatibility_mode { c.session_id.append(random[64..96]); }
+    let hello = detail_build_client_hello(c, random);
+    sha256::update(c.transcript, hello);
+    detail_plain_record(c.outbuf, DETAIL_CT_HANDSHAKE, 0x0301, hello);
+    return Error {};
+}
+
+// Queues an alert and fails the connection.
+fn detail_fail(c: ClientConnection&, kind: ErrorKind, detail: const u8[:], alert: i64) -> Error {
+    if c.state != DetailState.Failed {
+        let body: u8[2] = [2, alert as! u8];
+        if c.write_keys.active {
+            detail_protect(c.outbuf, c.write_keys, DETAIL_CT_ALERT, body);
+        } else {
+            detail_plain_record(c.outbuf, DETAIL_CT_ALERT, 0x0303, body);
+        }
+    }
+    c.state = DetailState.Failed;
+    c.error = detail_error(kind, detail);
+    return c.error;
+}
+
+fn detail_install_handshake_keys(c: ClientConnection&, shared: const u8[:]) {
+    c.handshake_secret = detail_next_secret(sha256::hkdf_extract(DETAIL_ZERO32, DETAIL_ZERO32), shared);
+    let h = detail_snapshot(c.transcript);
+    c.client_hs_secret = detail_derive_secret(c.handshake_secret, "c hs traffic", h);
+    c.server_hs_secret = detail_derive_secret(c.handshake_secret, "s hs traffic", h);
+    detail_install_keys(c.read_keys, c.suite, c.server_hs_secret);
+    detail_install_keys(c.write_keys, c.suite, c.client_hs_secret);
+}
+
+fn detail_suite_offered(c: ClientConnection&, suite: i64) -> bool {
+    for s in c.config.cipher_suites { if s == suite { return true; } }
+    return false;
+}
+
+fn detail_server_hello(c: ClientConnection&, msg: const u8[:]) -> Error {
+    var r = detail_reader(msg[4..msg.len]);
+    if detail_get_u16(r) != 0x0303 { return detail_fail(c, ErrorKind.Decode, "ServerHello legacy_version", 47); }
+    let random = detail_get_bytes(r, 32);
+    if random == DETAIL_HELLO_RETRY_REQUEST_RANDOM[..] {
+        return detail_fail(c, ErrorKind.Unsupported, "HelloRetryRequest is not supported", 40);
+    }
+    let sid_len = detail_get_u8(r);
+    let sid = detail_get_bytes(r, sid_len);
+    let suite = detail_get_u16(r);
+    let compression = detail_get_u8(r);
+    if !r.ok || compression != 0 { return detail_fail(c, ErrorKind.Decode, "ServerHello", 50); }
+    if sid != c.session_id[..] { return detail_fail(c, ErrorKind.Decode, "ServerHello session id echo", 47); }
+    if !detail_suite_offered(c, suite) || (suite != TLS_AES_128_GCM_SHA256 && suite != TLS_CHACHA20_POLY1305_SHA256) {
+        return detail_fail(c, ErrorKind.Unsupported, "cipher suite not offered or not supported", 47);
+    }
+    let ext_total = detail_get_u16(r);
+    var er = detail_reader(detail_get_bytes(r, ext_total));
+    if !r.ok || detail_left(r) != 0 { return detail_fail(c, ErrorKind.Decode, "ServerHello extensions", 50); }
+    var version_ok = false;
+    var share = msg[0..0];
+    while detail_left(er) > 0 {
+        let typ = detail_get_u16(er);
+        let len = detail_get_u16(er);
+        let data = detail_get_bytes(er, len);
+        if !er.ok { return detail_fail(c, ErrorKind.Decode, "ServerHello extension", 50); }
+        if typ == DETAIL_EXT_SUPPORTED_VERSIONS {
+            if data.len != 2 || data[0] != 3 || data[1] != 4 { return detail_fail(c, ErrorKind.Unsupported, "not TLS 1.3", 70); }
+            version_ok = true;
+        } else if typ == DETAIL_EXT_KEY_SHARE {
+            var kr = detail_reader(data);
+            let group = detail_get_u16(kr);
+            let klen = detail_get_u16(kr);
+            share = detail_get_bytes(kr, klen);
+            if !kr.ok || group != 0x001d || share.len != 32 { return detail_fail(c, ErrorKind.Unsupported, "key share group", 47); }
+        } else {
+            return detail_fail(c, ErrorKind.UnexpectedMessage, "unsolicited ServerHello extension", 110);
+        }
+    }
+    if !version_ok || share.len != 32 { return detail_fail(c, ErrorKind.Decode, "ServerHello lacks version or key share", 109); }
+    c.suite = suite;
+    let shared = x25519::scalarmult(c.kx_secret, share);
+    var all_zero: u8 = 0;
+    for i in 32 { all_zero |= shared[i]; }
+    if all_zero == 0 { return detail_fail(c, ErrorKind.BadKeyExchange, "all-zero shared secret", 47); }
+    sha256::update(c.transcript, msg);
+    detail_install_handshake_keys(c, shared);
+    c.state = DetailState.WaitEncryptedExtensions;
+    return Error {};
+}
+
+fn detail_encrypted_extensions(c: ClientConnection&, msg: const u8[:]) -> Error {
+    var r = detail_reader(msg[4..msg.len]);
+    let total = detail_get_u16(r);
+    var er = detail_reader(detail_get_bytes(r, total));
+    if !r.ok || detail_left(r) != 0 { return detail_fail(c, ErrorKind.Decode, "EncryptedExtensions", 50); }
+    while detail_left(er) > 0 {
+        let typ = detail_get_u16(er);
+        let len = detail_get_u16(er);
+        let data = detail_get_bytes(er, len);
+        if !er.ok { return detail_fail(c, ErrorKind.Decode, "EncryptedExtensions extension", 50); }
+        if typ == DETAIL_EXT_ALPN {
+            var ar = detail_reader(data);
+            let list_len = detail_get_u16(ar);
+            let nlen = detail_get_u8(ar);
+            let name = detail_get_bytes(ar, nlen);
+            if !ar.ok || list_len != nlen + 1 || detail_left(ar) != 0 { return detail_fail(c, ErrorKind.Decode, "ALPN", 50); }
+            c.alpn_selected.clear();
+            c.alpn_selected.append(name);
+        }
+    }
+    sha256::update(c.transcript, msg);
+    c.state = DetailState.WaitCertificate;
+    return Error {};
+}
+
+fn detail_certificate(c: ClientConnection&, msg: const u8[:]) -> Error {
+    var r = detail_reader(msg[4..msg.len]);
+    let ctx_len = detail_get_u8(r);
+    detail_get_bytes(r, ctx_len);
+    let total = detail_get_u24(r);
+    var lr = detail_reader(detail_get_bytes(r, total));
+    if !r.ok || detail_left(r) != 0 || ctx_len != 0 { return detail_fail(c, ErrorKind.Decode, "Certificate", 50); }
+    c.peer_certs.clear();
+    while detail_left(lr) > 0 {
+        let n = detail_get_u24(lr);
+        let der = detail_get_bytes(lr, n);
+        let ext_len = detail_get_u16(lr);
+        detail_get_bytes(lr, ext_len);
+        if !lr.ok || n == 0 { return detail_fail(c, ErrorKind.Decode, "Certificate entry", 50); }
+        detail_put_u24(c.peer_certs, n);
+        c.peer_certs.append(der);
+    }
+    if c.peer_certs.len == 0 { return detail_fail(c, ErrorKind.Decode, "empty certificate list", 50); }
+    sha256::update(c.transcript, msg);
+    c.state = DetailState.WaitCertificateVerify;
+    return Error {};
+}
+
+fn detail_certificate_verify(c: ClientConnection&, msg: const u8[:]) -> Error {
+    var r = detail_reader(msg[4..msg.len]);
+    c.verify_scheme = detail_get_u16(r);
+    let n = detail_get_u16(r);
+    let sig = detail_get_bytes(r, n);
+    if !r.ok || detail_left(r) != 0 { return detail_fail(c, ErrorKind.Decode, "CertificateVerify", 50); }
+    c.verify_sig.clear();
+    c.verify_sig.append(sig);
+    c.verify_hash = detail_snapshot(c.transcript);
+    if !c.config.insecure_skip_certificate_verification {
+        return detail_fail(c, ErrorKind.CertificateNotVerified, "no certificate verifier in this build", 42);
+    }
+    sha256::update(c.transcript, msg);
+    c.state = DetailState.WaitFinished;
+    return Error {};
+}
+
+fn detail_finished(c: ClientConnection&, msg: const u8[:]) -> Error {
+    let expected = detail_finished_mac(c.server_hs_secret, detail_snapshot(c.transcript));
+    var diff: u8 = 0;
+    if msg.len != 4 + 32 { return detail_fail(c, ErrorKind.Decode, "Finished length", 50); }
+    for i in 32 { diff |= msg[4 + i] ^ expected[i]; }
+    if diff != 0 { return detail_fail(c, ErrorKind.BadFinished, "server Finished does not verify", 51); }
+    sha256::update(c.transcript, msg);
+    let h = detail_snapshot(c.transcript);
+    let master = detail_next_secret(c.handshake_secret, DETAIL_ZERO32);
+    c.client_ap_secret = detail_derive_secret(master, "c ap traffic", h);
+    c.server_ap_secret = detail_derive_secret(master, "s ap traffic", h);
+    // The client Finished goes out under the handshake keys.
+    var fin: u8[>..] = [];
+    detail_put_u8(fin, DETAIL_HS_FINISHED);
+    detail_put_u24(fin, 32);
+    fin.append(detail_finished_mac(c.client_hs_secret, h));
+    // Compatibility mode: a dummy change_cipher_spec record goes out before the client's second flight.
+    if c.config.compatibility_mode { detail_plain_record(c.outbuf, DETAIL_CT_CHANGE_CIPHER_SPEC, 0x0303, [1]); }
+    detail_protect(c.outbuf, c.write_keys, DETAIL_CT_HANDSHAKE, fin);
+    sha256::update(c.transcript, fin);
+    c.resumption_master = detail_derive_secret(master, "res master", detail_snapshot(c.transcript));
+    detail_install_keys(c.write_keys, c.suite, c.client_ap_secret);
+    detail_install_keys(c.read_keys, c.suite, c.server_ap_secret);
+    c.state = DetailState.Connected;
+    return Error {};
+}
+
+fn detail_key_update(c: ClientConnection&, msg: const u8[:]) -> Error {
+    if msg.len != 5 || msg[4] > 1 { return detail_fail(c, ErrorKind.Decode, "KeyUpdate", 50); }
+    var next: u8[32] = [0; 32];
+    detail_expand_label(c.server_ap_secret, "traffic upd", "", next);
+    c.server_ap_secret = next;
+    detail_install_keys(c.read_keys, c.suite, next);
+    if msg[4] == 1 {
+        let update: u8[5] = [DETAIL_HS_KEY_UPDATE as! u8, 0, 0, 1, 0];
+        detail_protect(c.outbuf, c.write_keys, DETAIL_CT_HANDSHAKE, update);
+        var mine: u8[32] = [0; 32];
+        detail_expand_label(c.client_ap_secret, "traffic upd", "", mine);
+        c.client_ap_secret = mine;
+        detail_install_keys(c.write_keys, c.suite, mine);
+    }
+    return Error {};
+}
+
+fn detail_handshake_message(c: ClientConnection&, msg: const u8[:]) -> Error {
+    let typ = msg[0] as i64;
+    if c.state == DetailState.WaitServerHello && typ == DETAIL_HS_SERVER_HELLO { return detail_server_hello(c, msg); }
+    if c.state == DetailState.WaitEncryptedExtensions && typ == DETAIL_HS_ENCRYPTED_EXTENSIONS { return detail_encrypted_extensions(c, msg); }
+    if c.state == DetailState.WaitCertificate && typ == DETAIL_HS_CERTIFICATE { return detail_certificate(c, msg); }
+    if c.state == DetailState.WaitCertificate && typ == DETAIL_HS_CERTIFICATE_REQUEST {
+        return detail_fail(c, ErrorKind.Unsupported, "client certificates are not supported", 40);
+    }
+    if c.state == DetailState.WaitCertificateVerify && typ == DETAIL_HS_CERTIFICATE_VERIFY { return detail_certificate_verify(c, msg); }
+    if c.state == DetailState.WaitFinished && typ == DETAIL_HS_FINISHED { return detail_finished(c, msg); }
+    if c.state == DetailState.Connected {
+        if typ == DETAIL_HS_NEW_SESSION_TICKET { return Error {}; }
+        if typ == DETAIL_HS_KEY_UPDATE { return detail_key_update(c, msg); }
+    }
+    return detail_fail(c, ErrorKind.UnexpectedMessage, "unexpected handshake message", 10);
+}
+
+// Splits the handshake byte stream into messages and handles each one.
+fn detail_drain_handshake(c: ClientConnection&) -> Error {
+    while c.hs_buf.len >= 4 {
+        let n = (c.hs_buf[1] as i64) * 65536 + (c.hs_buf[2] as i64) * 256 + c.hs_buf[3];
+        if n > 65536 { return detail_fail(c, ErrorKind.TooLarge, "handshake message too large", 80); }
+        if c.hs_buf.len < 4 + n { break; }
+        var msg: u8[>..] = [];
+        msg.append(c.hs_buf[0..4 + n]);
+        let before = c.state;
+        let e = detail_handshake_message(c, msg);
+        if !ok(e) { return e; }
+        var rest: u8[>..] = [];
+        rest.append(c.hs_buf[4 + n..c.hs_buf.len]);
+        c.hs_buf = copy(rest);
+        // Keys change at ServerHello and server Finished: nothing may follow in the same record flight.
+        if before == DetailState.WaitServerHello && c.hs_buf.len != 0 {
+            return detail_fail(c, ErrorKind.UnexpectedMessage, "data after ServerHello", 10);
+        }
+    }
+    return Error {};
+}
+
+fn detail_alert(c: ClientConnection&, body: const u8[:]) -> Error {
+    if body.len != 2 { return detail_fail(c, ErrorKind.Decode, "alert", 50); }
+    if body[1] == 0 {
+        c.peer_closed_notify = true;
+        return Error {};
+    }
+    c.state = DetailState.Failed;
+    c.error = detail_error(ErrorKind.PeerAlert, "the peer sent a fatal alert");
+    return c.error;
+}
+
+fn detail_record(c: ClientConnection&, typ: i64, header: const u8[:], body: const u8[:]) -> Error {
+    if typ == DETAIL_CT_CHANGE_CIPHER_SPEC {
+        if body.len != 1 || body[0] != 1 { return detail_fail(c, ErrorKind.Decode, "change_cipher_spec", 10); }
+        return Error {};
+    }
+    if c.read_keys.active {
+        if typ != DETAIL_CT_APPLICATION_DATA { return detail_fail(c, ErrorKind.UnexpectedMessage, "unprotected record after keys", 10); }
+        var data:  u8[>..] = [];
+        var inner: i64     = 0;
+        if !detail_unprotect(c.read_keys, header, body, data, inner) {
+            return detail_fail(c, ErrorKind.BadRecordMac, "record authentication failed", 20);
+        }
+        if inner == DETAIL_CT_HANDSHAKE {
+            c.hs_buf.append(data);
+            return detail_drain_handshake(c);
+        }
+        if inner == DETAIL_CT_ALERT { return detail_alert(c, data); }
+        if inner == DETAIL_CT_APPLICATION_DATA {
+            if c.state != DetailState.Connected { return detail_fail(c, ErrorKind.UnexpectedMessage, "early application data", 10); }
+            c.app_in.append(data);
+            return Error {};
+        }
+        return detail_fail(c, ErrorKind.UnexpectedMessage, "unknown inner content type", 10);
+    }
+    if typ == DETAIL_CT_HANDSHAKE {
+        c.hs_buf.append(body);
+        return detail_drain_handshake(c);
+    }
+    if typ == DETAIL_CT_ALERT { return detail_alert(c, body); }
+    return detail_fail(c, ErrorKind.UnexpectedMessage, "unexpected record type", 10);
+}
+
+/// Feeds bytes received from the peer into the connection and processes every complete record.
+/// Returns the first error; after an error the connection is failed and a fatal alert is queued for write_tls.
+fn read_tls(c: ClientConnection&, data: const u8[:]) -> Error {
+    if c.state == DetailState.Failed { return c.error; }
+    c.inbuf.append(data);
+    var pos = 0;
+    while c.inbuf.len - pos >= 5 {
+        let typ = c.inbuf[pos] as i64;
+        let len = (c.inbuf[pos + 3] as i64) * 256 + c.inbuf[pos + 4];
+        if len > DETAIL_MAX_PLAINTEXT + 256 { return detail_fail(c, ErrorKind.TooLarge, "record too large", 22); }
+        if c.inbuf.len - pos < 5 + len { break; }
+        var header: u8[5] = [0; 5];
+        for i in 5 { header[i] = c.inbuf[pos + i]; }
+        var body: u8[>..] = [];
+        body.append(c.inbuf[pos + 5..pos + 5 + len]);
+        pos += 5 + len;
+        let e = detail_record(c, typ, header, body);
+        if !ok(e) { return e; }
+        if c.state == DetailState.Failed { return c.error; }
+    }
+    var rest: u8[>..] = [];
+    rest.append(c.inbuf[pos..c.inbuf.len]);
+    c.inbuf = copy(rest);
+    return Error {};
+}
+
+/// Appends the bytes waiting to be sent to the peer onto `out` and clears them.
+fn write_tls(c: ClientConnection&, out: u8[>..]&) {
+    out.append(c.outbuf);
+    c.outbuf.clear();
+}
+
+/// True while the handshake is still in progress.
+fn is_handshaking(c: const ClientConnection&) -> bool {
+    return c.state != DetailState.Connected && c.state != DetailState.Failed;
+}
+
+/// True when the connection has failed.
+fn is_failed(c: const ClientConnection&) -> bool { return c.state == DetailState.Failed; }
+
+/// True once the peer sent close_notify.
+fn peer_closed(c: const ClientConnection&) -> bool { return c.peer_closed_notify; }
+
+/// Queues application data for the peer, in records of at most 16384 bytes. Only valid once the handshake is done.
+fn write_plaintext(c: ClientConnection&, data: const u8[:]) -> Error {
+    if c.state != DetailState.Connected { return detail_error(ErrorKind.InvalidInput, "the handshake is not finished"); }
+    var i = 0;
+    while i < data.len {
+        let n = min(DETAIL_MAX_PLAINTEXT, data.len - i);
+        detail_protect(c.outbuf, c.write_keys, DETAIL_CT_APPLICATION_DATA, data[i..i + n]);
+        i += n;
+    }
+    return Error {};
+}
+
+/// Moves the application data received so far onto `out`.
+fn read_plaintext(c: ClientConnection&, out: u8[>..]&) {
+    out.append(c.app_in);
+    c.app_in.clear();
+}
+
+/// Queues a close_notify alert.
+fn send_close_notify(c: ClientConnection&) {
+    if c.state == DetailState.Connected {
+        let body: u8[2] = [1, 0];
+        detail_protect(c.outbuf, c.write_keys, DETAIL_CT_ALERT, body);
+    }
+}
+
+/// The ALPN protocol the server selected, empty if none.
+fn alpn_protocol(c: const ClientConnection&) -> const u8[:] { return c.alpn_selected[..]; }
+
+/// The server's certificate chain as the peer sent it: each certificate is a 3-byte big-endian length then its DER.
+fn peer_certificates(c: const ClientConnection&) -> const u8[:] { return c.peer_certs[..]; }
