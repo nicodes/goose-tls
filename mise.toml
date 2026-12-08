@@ -21,10 +21,16 @@ run = "mise tasks ls"
 
 [tasks.setup]
 description = "Install the pinned Goose compiler and Python (Goose is built from its release tag on Linux arm64)"
-run = [
-    "mise install --locked",
-    "mise exec -- python tools/setup_goose.py",
-]
+shell = "bash -c"
+run = '''
+set -euo pipefail
+if [[ "$(uname -s)-$(uname -m)" == Linux-aarch64 ]]; then
+  mise install --locked python
+else
+  mise install --locked
+fi
+mise exec -- python tools/setup_goose.py
+'''
 
 [tasks.build]
 description = "Build the library entry point and a native self-check program, then run it"
