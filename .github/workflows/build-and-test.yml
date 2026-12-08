@@ -36,3 +36,12 @@ jobs:
       - run: mise run setup
       - run: mise run build
       - run: mise run test
+        env:
+          GOOSE_TLS_ASM_DUMP: ${{ github.workspace }}/asm-listings
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: asm-listings-${{ matrix.runner }}
+          path: asm-listings
+          if-no-files-found: ignore
+          retention-days: 14

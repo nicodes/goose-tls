@@ -12,6 +12,7 @@ the function itself has no symbol. A secret function that vanishes without such 
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -126,6 +127,10 @@ def classify(body):
 def audit(cc, c_file, report):
     with tempfile.TemporaryDirectory(prefix="goose-tls-audit-") as scratch:
         asm = compile_asm(cc, c_file, Path(scratch))
+    dump = os.environ.get("GOOSE_TLS_ASM_DUMP")
+    if dump:
+        Path(dump).mkdir(parents=True, exist_ok=True)
+        (Path(dump) / f"{Path(cc).stem}.asm.txt").write_text(asm, encoding="utf-8")
     seen, failures = {}, []
     for symbol, body in functions(asm):
         key = stem(symbol)
