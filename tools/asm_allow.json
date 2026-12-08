@@ -1,32 +1,31 @@
 {
   "x25519_cswap": {
-    "forward": 0,
-    "jumps": 6,
-    "no_cmov": true
+    "forward": 2,
+    "jumps": 6
   },
   "x25519_carry": {
-    "forward": 0,
+    "forward": 2,
     "jumps": 6,
     "no_cmov": true
   },
   "x25519_mul": {
-    "forward": 0,
+    "forward": 2,
     "jumps": 6,
     "no_cmov": true
   },
   "x25519_sq": {
-    "forward": 0,
+    "forward": 2,
     "jumps": 6,
     "no_cmov": true
   },
   "x25519_sqn": {
-    "forward": 0,
+    "forward": 2,
     "jumps": 6,
     "optional": true
   },
   "x25519_to_bytes": {
-    "forward": 20,
-    "jumps": 60,
+    "forward": 60,
+    "jumps": 80,
     "optional": true
   },
   "x25519_scalarmult": {
@@ -74,7 +73,7 @@
     "optional": true
   },
   "aes_gcm_load_be64": {
-    "forward": 0,
+    "forward": 8,
     "jumps": 10,
     "optional": true
   },

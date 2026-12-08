@@ -6,6 +6,7 @@ Every other platform gets Goose from Mise's pinned release asset, so this does n
 from pathlib import Path
 import os
 import platform
+import shutil
 import subprocess
 import sys
 
@@ -35,6 +36,10 @@ def main():
             run("git", "clone", "--depth", "1", "--branch", TAG, "https://github.com/aardappel/goose", SOURCE)
         run("cmake", "-S", SOURCE, "-B", BUILD, "-DCMAKE_BUILD_TYPE=Release")
         run("cmake", "--build", BUILD, "--config", "Release", "-j", str(os.cpu_count() or 2))
+    # The compiler finds its standard library and TinyCC headers in directories beside the executable.
+    for name in ("stdlib", "tcclib"):
+        if (SOURCE / name).exists() and not (BUILD / name).exists():
+            shutil.copytree(SOURCE / name, BUILD / name)
     run(goose, "--version")
 
 
