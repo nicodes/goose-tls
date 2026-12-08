@@ -25,10 +25,18 @@
 <div class="api-item" id="src-aes_gcm-encrypt"><code>fn encrypt(key: const u8[:], blk: const u8[:]) -&gt; u8[16]</code><p>AES-128 single-blk encryption (FIPS 197), used by tests and the GCM implementation.</p></div>
 <h2><code>src/chacha.goose</code></h2>
 <div class="api-item" id="src-chacha-xor"><code>fn xor(key: const u8[:], counter: u32, nonce: const u8[:], inp: const u8[:], out: u8[:])</code><p>ChaCha20 stream cipher (RFC 8439): XORs the keystream, from the given block counter, into out.</p></div>
+<h2><code>src/chain.goose</code></h2>
+<div class="api-item" id="src-chain-Reason"><code>enum Reason</code><p>Why a chain was accepted or refused.</p></div>
+<div class="api-item" id="src-chain-describe"><code>fn describe(r: Reason) -&gt; const u8[:]</code><p>A short description of a Reason.</p></div>
+<div class="api-item" id="src-chain-dns_match"><code>fn dns_match(pattern: const u8[:], host: const u8[:]) -&gt; bool</code><p>RFC 6125 matching of a DNS name against a certificate name: case-insensitive, and a leading &quot;*.&quot; matches exactly one label.</p></div>
+<div class="api-item" id="src-chain-name_matches"><code>fn name_matches(c: const x509::Cert&amp;, host: const u8[:]) -&gt; bool</code><p>True when the certificate&#x27;s subjectAltName covers `host` (a dNSName, or an iPAddress for a dotted IPv4 literal).</p></div>
+<div class="api-item" id="src-chain-next_entry"><code>fn next_entry(list: const u8[:], pos: i64&amp;) -&gt; const u8[:]</code><p>Reads the next entry of a list of certificates, each a 3-byte big-endian length followed by its DER.</p></div>
+<div class="api-item" id="src-chain-verify"><code>fn verify(peer: const u8[:], host: const u8[:], now: i64, roots: const u8[:], extra_roots: const u8[:]) -&gt; Reason</code><p>Validates the server&#x27;s certificate chain.  `peer` is the chain as the server sent it (each certificate as a 3-byte length then DER, the leaf first), `host` the name the client meant to reach, `now` the current time in seconds since the Unix epoch, and `roots` and `extra_roots` two lists of trust anchors in the same layout. The leaf must cover `host` in its subjectAltName and carry no serverAuth-excluding extended key usage; every CA on the path must be a CA with a usable key and path length.</p></div>
 <h2><code>src/client.goose</code></h2>
 <div class="api-item" id="src-client-Config"><code>struct Config</code><p>What a client offers in its ClientHello and how it treats the server&#x27;s certificate.</p></div>
 <div class="api-item" id="src-client-config_default"><code>fn config_default() -&gt; Config</code><p>The default configuration: ChaCha20-Poly1305 and AES-128-GCM, x25519, and the usual extensions.</p></div>
 <div class="api-item" id="src-client-client_init"><code>fn client_init(c: ClientConnection&amp;, config: Config, server_name: const u8[:], random: const u8[:]) -&gt; Error</code><p>Starts a client connection to `server_name` in `c`. `random` holds 64 bytes from a cryptographically secure source: the 32-byte ClientHello random, then the 32-byte X25519 secret; compatibility mode needs 32 more for the session id. The ClientHello is queued for write_tls straight away.</p></div>
+<div class="api-item" id="src-client-client_add_trust_anchor"><code>fn client_add_trust_anchor(c: ClientConnection&amp;, der_certificate: const u8[:])</code><p>Adds a trust anchor: a DER certificate that the server&#x27;s chain may end at, besides (or instead of) the bundled roots.</p></div>
 <div class="api-item" id="src-client-read_tls"><code>fn read_tls(c: ClientConnection&amp;, data: const u8[:]) -&gt; Error</code><p>Feeds bytes received from the peer into the connection and processes every complete record. Returns the first error; after an error the connection is failed and a fatal alert is queued for write_tls.</p></div>
 <div class="api-item" id="src-client-write_tls"><code>fn write_tls(c: ClientConnection&amp;, out: u8[&gt;..]&amp;)</code><p>Appends the bytes waiting to be sent to the peer onto `out` and clears them.</p></div>
 <div class="api-item" id="src-client-is_handshaking"><code>fn is_handshaking(c: const ClientConnection&amp;) -&gt; bool</code><p>True while the handshake is still in progress.</p></div>
@@ -44,6 +52,8 @@
 <div class="api-item" id="src-der-next"><code>fn next(r: Reader&amp;) -&gt; Tlv</code><p>Reads the next element. Tags above 30 and indefinite or over-long lengths are malformed.</p></div>
 <div class="api-item" id="src-der-expect"><code>fn expect(r: Reader&amp;, tag: i64) -&gt; Tlv</code><p>Reads the next element and requires the given tag; otherwise the reader fails.</p></div>
 <div class="api-item" id="src-der-unsigned_integer"><code>fn unsigned_integer(t: Tlv, r: Reader&amp;) -&gt; const u8[:]</code><p>The big-endian magnitude of a non-negative INTEGER, without its leading zero byte.</p></div>
+<h2><code>src/ecdsa.goose</code></h2>
+<div class="api-item" id="src-ecdsa-verify"><code>fn verify(bits: i64, point: const u8[:], digest: const u8[:], sig_der: const u8[:]) -&gt; bool</code><p>Verifies an ECDSA signature (DER-encoded) on the curve P-256 (`bits` 256) or P-384 (`bits` 384) over `digest`, the message hash (the leftmost bits are used when it is longer than the curve order), with an uncompressed public key point (0x04 || X || Y).</p></div>
 <h2><code>src/ed25519.goose</code></h2>
 <div class="api-item" id="src-ed25519-decompress"><code>fn decompress(enc: const u8[:], ok: bool&amp;) -&gt; Point</code><p>Decodes a compressed point; ok is false for an invalid encoding.</p></div>
 <div class="api-item" id="src-ed25519-verify"><code>fn verify(public_key: const u8[:], msg: const u8[:], sig: const u8[:]) -&gt; bool</code><p>Verifies an Ed25519 signature (64 bytes, R || S) over msg with a 32-byte public key.</p></div>
@@ -51,13 +61,13 @@
 <div class="api-item" id="src-errors-ErrorKind"><code>enum ErrorKind</code><p>What went wrong on a connection.</p></div>
 <div class="api-item" id="src-errors-Error"><code>struct Error</code><p>An error and a short description.</p></div>
 <div class="api-item" id="src-errors-ok"><code>fn ok(error: Error) -&gt; bool { return error.kind == ErrorKind.Ok; }</code><p>True when no error occurred.</p></div>
-<h2><code>src/p256.goose</code></h2>
-<div class="api-item" id="src-p256-verify"><code>fn verify(point: const u8[:], digest: const u8[:], sig_der: const u8[:]) -&gt; bool</code><p>Verifies an ECDSA P-256 signature (DER-encoded) over `digest` (the message hash, 32 bytes for SHA-256, or the leftmost 32 bytes of a longer hash) with an uncompressed public key point (65 bytes, 0x04 || X || Y).</p></div>
 <h2><code>src/poly1305.goose</code></h2>
 <div class="api-item" id="src-poly1305-mac"><code>fn mac(key: const u8[:], m: const u8[:]) -&gt; u8[16]</code><p>Poly1305 one-time authenticator (RFC 8439) of msg under a 32-byte key.</p></div>
 <h2><code>src/record.goose</code></h2>
 <div class="api-item" id="src-record-TLS_AES_128_GCM_SHA256"><code>let TLS_AES_128_GCM_SHA256: i64 = 0x1301;</code><p>TLS_AES_128_GCM_SHA256.</p></div>
 <div class="api-item" id="src-record-TLS_CHACHA20_POLY1305_SHA256"><code>let TLS_CHACHA20_POLY1305_SHA256: i64 = 0x1303;</code><p>TLS_CHACHA20_POLY1305_SHA256.</p></div>
+<h2><code>src/roots.goose</code></h2>
+<div class="api-item" id="src-roots-bundled"><code>fn bundled() -&gt; const u8[:] { return BUNDLE[..]; }</code><p>The bundled trust anchors as a list of certificates, each a 3-byte big-endian length then its DER.</p></div>
 <h2><code>src/rsa.goose</code></h2>
 <div class="api-item" id="src-rsa-digest"><code>fn digest(alg: i64, data: const u8[:]) -&gt; u8[64]</code><p>The digest of data for a SHA-2 size (256, 384 or 512), in the first digest_len bytes.</p></div>
 <div class="api-item" id="src-rsa-digest_len"><code>fn digest_len(alg: i64) -&gt; i64 { return if alg == 256 { 32 } else if alg == 384 { 48 } else { 64 }; }</code><p>The digest length in bytes for a SHA-2 size.</p></div>
@@ -82,6 +92,7 @@
 <div class="api-item" id="src-x25519-scalarmult"><code>fn scalarmult(scalar: const u8[:], point: const u8[:]) -&gt; u8[32]</code><p>X25519 (RFC 7748): the shared secret from a 32-byte scalar and a peer public key.</p></div>
 <div class="api-item" id="src-x25519-base"><code>fn base(scalar: const u8[:]) -&gt; u8[32]</code><p>X25519 public key for a 32-byte secret scalar.</p></div>
 <h2><code>src/x509.goose</code></h2>
+<div class="api-item" id="src-x509-ec_bits"><code>fn ec_bits(params: const u8[:]) -&gt; i64</code><p>The curve size (256 or 384) of an EC public key&#x27;s parameters, or 0 for another curve.</p></div>
 <div class="api-item" id="src-x509-Cert"><code>struct Cert</code><p>A parsed certificate. Every slice points into the DER bytes passed to parse.</p></div>
 <div class="api-item" id="src-x509-blank"><code>fn blank(data: const u8[:]) -&gt; Cert</code><p>A Cert with every field empty, over the given bytes.</p></div>
 <div class="api-item" id="src-x509-parse_time"><code>fn parse_time(t: der::Tlv, ok: bool&amp;) -&gt; i64</code><p>Seconds since the Unix epoch for a DER UTCTime or GeneralizedTime in the form that RFC 5280 requires (ending in Z).</p></div>

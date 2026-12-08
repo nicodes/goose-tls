@@ -9,8 +9,12 @@ fn main() {
     // 64 bytes from a cryptographically secure source: 32 for the ClientHello random, 32 for the key exchange.
     var random: u8[64] = [0; 64];
 
+    // Certificates are verified by default, which needs the current time in seconds since the Unix epoch.
+    var config = tls::config_default();
+    config.now = 1796688000;   // replace with your clock
+
     var conn = tls::ClientConnection { .. };
-    let started = tls::client_init(conn, tls::config_default(), "example.com", random);
+    let started = tls::client_init(conn, config, "example.com", random);
     assert(tls::ok(started));
 
     var outgoing: u8[>..] = [];

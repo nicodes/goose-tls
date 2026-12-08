@@ -47,6 +47,10 @@ struct Config {
     record_size_limit: i64 = 16385,
     /// Send a 32-byte legacy session id and a dummy change_cipher_spec record before the client Finished, as middleboxes expect.
     compatibility_mode: bool = false,
+    /// The current time in seconds since the Unix epoch, for certificate validity dates. Required unless verification is skipped.
+    now: i64 = 0,
+    /// Trust Mozilla's bundled root certificates (see client_add_trust_anchor for more).
+    bundled_roots: bool = true,
     /// Skip checking the server's certificate chain and signature. Insecure: only for protocol tests.
     insecure_skip_certificate_verification: bool = false,
 }
@@ -57,7 +61,7 @@ fn config_default() -> Config {
     c.cipher_suites.push(TLS_CHACHA20_POLY1305_SHA256);
     c.cipher_suites.push(TLS_AES_128_GCM_SHA256);
     c.groups.push(0x001d);
-    for s in [0x0403, 0x0804, 0x0805, 0x0806, 0x0807] { c.signature_schemes.push(s); }
+    for s in [0x0403, 0x0503, 0x0804, 0x0805, 0x0806, 0x0807] { c.signature_schemes.push(s); }
     for e in [DETAIL_EXT_SERVER_NAME, DETAIL_EXT_SUPPORTED_GROUPS, DETAIL_EXT_SIGNATURE_ALGORITHMS, DETAIL_EXT_SUPPORTED_VERSIONS, DETAIL_EXT_KEY_SHARE, DETAIL_EXT_PSK_KEY_EXCHANGE_MODES, DETAIL_EXT_ALPN] {
         c.extensions.push(e);
     }
@@ -99,6 +103,7 @@ root struct ClientConnection {
     read_keys:          DetailKeys    = DetailKeys {},
     write_keys:         DetailKeys    = DetailKeys {},
     peer_certs:         u8[>..]       = [],
+    extra_roots:        u8[>..]       = [],
     verify_scheme:      i64           = 0,
     verify_sig:         u8[>..]       = [],
     verify_hash:        u8[32]        = [0; 32],
@@ -190,6 +195,12 @@ fn client_init(c: ClientConnection&, config: Config, server_name: const u8[:], r
         return detail_error(ErrorKind.InvalidInput, "random must hold 64 bytes (96 in compatibility mode)");
     }
     if config.cipher_suites.len == 0 { return detail_error(ErrorKind.InvalidInput, "no cipher suites"); }
+    if config.now == 0 && !config.insecure_skip_certificate_verification {
+        return detail_error(ErrorKind.CertificateNotVerified, "set Config.now to the current Unix time");
+    }
+    if server_name.len == 0 && !config.insecure_skip_certificate_verification {
+        return detail_error(ErrorKind.InvalidInput, "a server name is required to verify the certificate");
+    }
     c.server_name.append(server_name);
     for i in 32 { c.client_random[i] = random[i]; }
     for i in 32 { c.kx_secret[i] = random[32 + i]; }
@@ -328,6 +339,54 @@ fn detail_certificate(c: ClientConnection&, msg: const u8[:]) -> Error {
     return Error {};
 }
 
+/// Adds a trust anchor: a DER certificate that the server's chain may end at, besides (or instead of) the bundled roots.
+fn client_add_trust_anchor(c: ClientConnection&, der_certificate: const u8[:]) {
+    detail_put_u24(c.extra_roots, der_certificate.len);
+    c.extra_roots.append(der_certificate);
+}
+
+// Checks the chain against the trust anchors, then the CertificateVerify signature with the leaf's key.
+fn detail_check_certificate(c: ClientConnection&) -> Error {
+    var no_roots: u8[>..] = [];
+    var reason = chain::Reason.UnknownIssuer;
+    if c.config.bundled_roots {
+        reason = chain::verify(c.peer_certs[..], c.server_name[..], c.config.now, roots::bundled(), c.extra_roots[..]);
+    } else {
+        reason = chain::verify(c.peer_certs[..], c.server_name[..], c.config.now, no_roots[..], c.extra_roots[..]);
+    }
+    if reason != chain::Reason.Ok { return detail_fail(c, ErrorKind.BadCertificate, chain::describe(reason), 42); }
+    var offered = false;
+    for s in c.config.signature_schemes { if s == c.verify_scheme { offered = true; } }
+    if !offered { return detail_fail(c, ErrorKind.Unsupported, "signature scheme was not offered", 47); }
+    var pos = 0;
+    let leaf = x509::parse(chain::next_entry(c.peer_certs[..], pos));
+    if !leaf.ok { return detail_fail(c, ErrorKind.BadCertificate, "malformed certificate", 42); }
+    var content: u8[>..] = [];
+    for i in 64 { content.push(0x20); }
+    content.append("TLS 1.3, server CertificateVerify");
+    content.push(0);
+    content.append(c.verify_hash[..]);
+    let scheme = c.verify_scheme;
+    var good = false;
+    var known = true;
+    if scheme == 0x0804 || scheme == 0x0805 || scheme == 0x0806 {
+        let bits = if scheme == 0x0804 { 256 } else if scheme == 0x0805 { 384 } else { 512 };
+        good = leaf.spki_alg == x509::OID_RSA_ENCRYPTION[..] && rsa::verify_pss(leaf.spki_key, bits, content[..], c.verify_sig[..]);
+    } else if scheme == 0x0403 || scheme == 0x0503 {
+        let curve = if scheme == 0x0403 { 256 } else { 384 };
+        let d = rsa::digest(curve, content[..]);
+        good = leaf.spki_alg == x509::OID_EC_PUBLIC_KEY[..] && x509::ec_bits(leaf.spki_params) == curve
+               && ecdsa::verify(curve, leaf.spki_key, d[0..rsa::digest_len(curve)], c.verify_sig[..]);
+    } else if scheme == 0x0807 {
+        good = leaf.spki_alg == x509::OID_ED25519[..] && ed25519::verify(leaf.spki_key, content[..], c.verify_sig[..]);
+    } else {
+        known = false;
+    }
+    if !known { return detail_fail(c, ErrorKind.Unsupported, "unsupported signature scheme", 47); }
+    if !good { return detail_fail(c, ErrorKind.BadSignature, "CertificateVerify does not verify", 51); }
+    return Error {};
+}
+
 fn detail_certificate_verify(c: ClientConnection&, msg: const u8[:]) -> Error {
     var r = detail_reader(msg[4..msg.len]);
     c.verify_scheme = detail_get_u16(r);
@@ -338,7 +397,8 @@ fn detail_certificate_verify(c: ClientConnection&, msg: const u8[:]) -> Error {
     c.verify_sig.append(sig);
     c.verify_hash = detail_snapshot(c.transcript);
     if !c.config.insecure_skip_certificate_verification {
-        return detail_fail(c, ErrorKind.CertificateNotVerified, "no certificate verifier in this build", 42);
+        let failure = detail_check_certificate(c);
+        if failure.kind != ErrorKind.Ok { return failure; }
     }
     sha256::update(c.transcript, msg);
     c.state = DetailState.WaitFinished;
