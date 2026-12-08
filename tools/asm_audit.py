@@ -13,6 +13,7 @@ the function itself has no symbol. A secret function that vanishes without such 
 import argparse
 import json
 import os
+import platform
 from pathlib import Path
 import re
 import shutil
@@ -31,6 +32,23 @@ LOCAL_LABEL = re.compile(r"^(?:\.?L[\w$.]+|\$LN[\w$@]+|\$LL[\w$@]+|\$[\w$@]+):")
 COND_JUMP = re.compile(r"^\s*(?:j(?!mp\b)[a-z]+|b\.[a-z]+|cbn?z|tbn?z|b(?:eq|ne|lt|le|gt|ge|cs|cc|hi|ls|mi|pl)\b)\s+(?P<rest>.*)$")
 SUFFIX = re.compile(r"(?:\.(?:isra|constprop|part|cold|lto_priv|localalias)(?:\.\d+)?)+$")
 COND_MOVE = re.compile(r"^\s*(?:cmov[a-z]+|csel|csinc|csinv|csneg|fcsel)\s")
+
+
+def target():
+    """The platform the audit runs on, as 'system-machine' in lower case (linux-x86_64, darwin-arm64, windows-amd64...)."""
+    return os.environ.get("GOOSE_TLS_AUDIT_TARGET") or f"{platform.system().lower()}-{platform.machine().lower()}"
+
+
+def limit(rule, field, cc, default=0):
+    """A budget that is a number, or a map from 'target/compiler', 'compiler' or '*' to a number (most specific wins)."""
+    value = rule.get(field, default)
+    if not isinstance(value, dict):
+        return value
+    stem = Path(cc).stem.lower()
+    for key in (f"{target()}/{stem}", stem, "*"):
+        if key in value:
+            return value[key]
+    return default
 
 
 def functions(asm):
@@ -93,6 +111,7 @@ def classify(body):
             m = re.match(r"^\s*\S+\s+(?P<rest>.*)$", line)
             target = re.split(r"[\s,]+", m.group("rest").strip())[-1] if m else ""
             jump_targets.append((index, labels.get(target)))
+    back_sources = {j for j, tj in jump_targets if tj is not None and tj <= j}
     counts = {"back_edge": 0, "abort": 0, "loop_exit": 0, "unexplained": 0, "cmov": 0}
     examples = []
     for index, line in enumerate(body):
@@ -112,6 +131,12 @@ def classify(body):
             if any(re.search(r"\b(?:call[a-z]*|bl)\b.*(?:gs_(?:abort|[a-z_]*fail)|_?_?stack_chk_fail|__report_rangecheckfailure|__security_check_cookie)", l) for l in window[:end + 1]):
                 counts["abort"] += 1
                 continue
+        # A loop guard: the target lies beyond a whole loop (a back-edge after this branch to a label after it), as in
+        # `if (n < 2) skip the loop`; the compared value is the loop bound.
+        if t is not None and any(index < j < t and tj is not None and index < tj <= j for j, tj in jump_targets
+                                 if j in back_sources):
+            counts["loop_exit"] += 1
+            continue
         # A loop exit: some later jump goes back to a label at or before this branch, and lies before its target.
         end_index = t if t is not None else len(body)
         if any(j > index and j <= end_index and tj is not None and tj <= index for j, tj in jump_targets):
@@ -124,9 +149,12 @@ def classify(body):
     return counts
 
 
-def audit(cc, c_file, report):
-    with tempfile.TemporaryDirectory(prefix="goose-tls-audit-") as scratch:
-        asm = compile_asm(cc, c_file, Path(scratch))
+def audit(cc, c_file, report, listing=None):
+    if listing:
+        asm = Path(listing).read_text(encoding="utf-8", errors="replace")
+    else:
+        with tempfile.TemporaryDirectory(prefix="goose-tls-audit-") as scratch:
+            asm = compile_asm(cc, c_file, Path(scratch))
     dump = os.environ.get("GOOSE_TLS_ASM_DUMP")
     if dump:
         Path(dump).mkdir(parents=True, exist_ok=True)
@@ -149,10 +177,10 @@ def audit(cc, c_file, report):
         status = "ok"
         if rule is None:
             status = "NOT ALLOW-LISTED"
-        elif counts["unexplained"] > rule["unexplained"]:
-            status = f"UNEXPLAINED BRANCHES (allowed {rule['unexplained']})"
-        elif counts["cmov"] > rule.get("max_cmov", 0) and rule.get("no_cmov", False):
-            status = "CONDITIONAL MOVE"
+        elif counts["unexplained"] > limit(rule, "unexplained", cc):
+            status = f"UNEXPLAINED BRANCHES (allowed {limit(rule, 'unexplained', cc)})"
+        elif counts["cmov"] > limit(rule, "max_cmov", cc):
+            status = f"CONDITIONAL MOVES (allowed {limit(rule, 'max_cmov', cc)})"
         if report or status != "ok":
             print(f"  {key}: {counts['back_edge']} back-edges, {counts['abort']} abort paths, {counts['loop_exit']} loop exits, "
                   f"{counts['unexplained']} unexplained, {counts['cmov']} conditional moves: {status}")
@@ -174,8 +202,12 @@ def audit(cc, c_file, report):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cc", action="append", help="C compiler to audit with (default: every one found)")
+    parser.add_argument("--listing", help="audit a saved assembly listing instead of compiling (with one --cc naming its compiler; "
+                        "set GOOSE_TLS_AUDIT_TARGET to its target, e.g. linux-aarch64)")
     parser.add_argument("--report", action="store_true", default=True)
     args = parser.parse_args()
+    if args.listing:
+        sys.exit(1 if audit(args.cc[0], None, args.report, args.listing) else 0)
     compilers = args.cc or [c for c in ("gcc", "clang", "cl") if shutil.which(c)] or [shutil.which("cc") or "cc"]
     with tempfile.TemporaryDirectory(prefix="goose-tls-c-") as scratch:
         c_file = Path(scratch) / "audit.c"

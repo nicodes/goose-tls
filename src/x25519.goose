@@ -54,7 +54,9 @@ fn mul121665(f: Fe) -> Fe {
 
 // Swaps f and g when swap is 1, and leaves them when it is 0, with no branch.
 fn cswap(f: Fe&, g: Fe&, swap: u64) {
-    let mask: u64 = 0 - swap;
+    // Broadcast the low bit with an arithmetic shift: gcc recognises `0 - swap` ANDed with a difference as a select and
+    // emits cmov on x86, which this form avoids (see tools/asm_allow.json).
+    let mask: u64 = (((swap << 63) as! i64) >> 63) as! u64;
     for i in 10 {
         let x = mask & (f[i] ^ g[i]);
         f[i] ^= x;
