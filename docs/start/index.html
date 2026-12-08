@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Install Goose and import goose-tls">
+<title>Quickstart - goose-tls</title>
+<link rel="canonical" href="https://nicodes.github.io/goose-tls/start/">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<header><div class="wrap"><a class="brand" href="../">goose-tls</a><nav><a href="../">Home</a><a href="../start/">Quickstart</a><a href="../api/">API</a><a href="../contribute/">Contributing</a><a href="https://github.com/nicodes/goose-tls">GitHub</a></nav></div></header>
+<main class="wrap">
+<h1>Quickstart</h1>
+<p>Install Goose 2026.4 (or use <code>mise use github:aardappel/goose@2026.4</code>), then import the library at a git ref in your program's root file:</p>
+<pre><code>import tls from "nicodes/goose-tls@main";
+
+fn main() {
+    print(tls::version());
+}</code></pre>
+<p>Pin a commit or a tag instead of <code>main</code> for reproducible builds.</p>
+
+</main>
+</body>
+</html>
