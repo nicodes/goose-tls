@@ -93,6 +93,7 @@ def classify(body):
             target = re.split(r"[\s,]+", m.group("rest").strip())[-1] if m else ""
             jump_targets.append((index, labels.get(target)))
     counts = {"back_edge": 0, "abort": 0, "loop_exit": 0, "unexplained": 0, "cmov": 0}
+    examples = []
     for index, line in enumerate(body):
         if COND_MOVE.match(line):
             counts["cmov"] += 1
@@ -107,7 +108,7 @@ def classify(body):
         if t is not None:
             window = [l for l in body[t + 1:t + 40] if not re.match(r"^\s*(?:#|\.|[A-Za-z_.$][\w$.@]*:|;)", l)][:8]
             end = next((n for n, l in enumerate(window) if re.match(r"^\s*(?:ret|retq|jmp|b)\b", l)), len(window))
-            if any(re.search(r"\b(?:call[a-z]*|bl)\b.*gs_(?:abort|[a-z_]*fail)", l) for l in window[:end + 1]):
+            if any(re.search(r"\b(?:call[a-z]*|bl)\b.*(?:gs_(?:abort|[a-z_]*fail)|_?_?stack_chk_fail|__report_rangecheckfailure|__security_check_cookie)", l) for l in window[:end + 1]):
                 counts["abort"] += 1
                 continue
         # A loop exit: some later jump goes back to a label at or before this branch, and lies before its target.
@@ -116,6 +117,9 @@ def classify(body):
             counts["loop_exit"] += 1
             continue
         counts["unexplained"] += 1
+        shown = [l.strip() for l in (body[t:t + 6] if t is not None else [])]
+        examples.append(f"{line.strip()}  ->  {shown}")
+    counts["examples"] = examples
     return counts
 
 
@@ -128,9 +132,13 @@ def audit(cc, c_file, report):
         if key is None:
             continue
         counts = classify(body)
-        total = seen.setdefault(key, dict.fromkeys(counts, 0))
+        total = seen.setdefault(key, {**dict.fromkeys(counts, 0), "examples": []})
         for name, value in counts.items():
-            total[name] = max(total[name], value)
+            if name == "examples":
+                if len(counts["examples"]) >= len(total["examples"]):
+                    total["examples"] = counts["examples"]
+            else:
+                total[name] = max(total[name], value)
     for key, counts in sorted(seen.items()):
         rule = ALLOW.get(key)
         status = "ok"
@@ -144,6 +152,8 @@ def audit(cc, c_file, report):
             print(f"  {key}: {counts['back_edge']} back-edges, {counts['abort']} abort paths, {counts['loop_exit']} loop exits, "
                   f"{counts['unexplained']} unexplained, {counts['cmov']} conditional moves: {status}")
         if status != "ok":
+            for example in counts["examples"][:6]:
+                print(f"      unexplained: {example}")
             failures.append(key)
     for key, rule in ALLOW.items():
         if key in seen:
