@@ -9,3 +9,4 @@ import .src.chacha;
 import .src.poly1305;
 import .src.aead;
 import .src.x25519;
+import .src.aes_gcm;

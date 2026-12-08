@@ -19,6 +19,10 @@
 <div class="api-item" id="src-aead-ct_eq"><code>fn ct_eq(a: const u8[:], b: const u8[:]) -&gt; u64</code><p>Constant-time equality: 1 when a and b are equal, 0 otherwise.</p></div>
 <div class="api-item" id="src-aead-seal"><code>fn seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], pt: const u8[:], ct: u8[:]) -&gt; u8[16]</code><p>AEAD_CHACHA20_POLY1305 encryption (RFC 8439): writes the ciphertext into ct and returns the 16-byte tag.</p></div>
 <div class="api-item" id="src-aead-open"><code>fn open(key: const u8[:], nonce: const u8[:], aad: const u8[:], ct: const u8[:], tg: const u8[:], pt: u8[:]) -&gt; bool</code><p>AEAD_CHACHA20_POLY1305 decryption: checks the tag in constant time, then writes the plaintext; false leaves pt unwritten.</p></div>
+<h2><code>src/aes_gcm.goose</code></h2>
+<div class="api-item" id="src-aes_gcm-seal"><code>fn seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], pt: const u8[:], ct: u8[:]) -&gt; u8[16]</code><p>AEAD_AES_128_GCM encryption (RFC 5116): key 16 bytes, nonce 12 bytes; writes ct and returns the 16-byte tag.</p></div>
+<div class="api-item" id="src-aes_gcm-open"><code>fn open(key: const u8[:], nonce: const u8[:], aad: const u8[:], ct: const u8[:], tg: const u8[:], pt: u8[:]) -&gt; bool</code><p>AEAD_AES_128_GCM decryption: checks the tag in constant time, then writes pt; false leaves pt unwritten.</p></div>
+<div class="api-item" id="src-aes_gcm-encrypt"><code>fn encrypt(key: const u8[:], blk: const u8[:]) -&gt; u8[16]</code><p>AES-128 single-blk encryption (FIPS 197), used by tests and the GCM implementation.</p></div>
 <h2><code>src/chacha.goose</code></h2>
 <div class="api-item" id="src-chacha-xor"><code>fn xor(key: const u8[:], counter: u32, nonce: const u8[:], inp: const u8[:], out: u8[:])</code><p>ChaCha20 stream cipher (RFC 8439): XORs the keystream, from the given block counter, into out.</p></div>
 <h2><code>src/poly1305.goose</code></h2>

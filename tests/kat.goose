@@ -88,6 +88,22 @@ fn main() {
                 k = r;
             }
             check(name, k, support::unhex(f[3]));
+        } else if kind == "aes" {
+            check(name, aes_gcm::encrypt(support::unhex(f[2]), support::unhex(f[3])), support::unhex(f[4]));
+        } else if kind == "aesgcm" {
+            let key = support::unhex(f[2]); let nonce = support::unhex(f[3]); let aad = support::unhex(f[4]);
+            let pt = support::unhex(f[5]); let ct = support::unhex(f[6]); let tg = support::unhex(f[7]);
+            var out: u8[>..] = [];
+            out.resize(pt.len, 0);
+            let t = aes_gcm::seal(key, nonce, aad, pt, out);
+            check(name, out, ct);
+            check(name, t, tg);
+            var back: u8[>..] = [];
+            back.resize(ct.len, 0);
+            if aes_gcm::open(key, nonce, aad, ct, tg, back) { check(name, back, pt); } else { failed++; print("FAIL open ", name); }
+            var bad = copy(tg);
+            bad[0] ^= 1;
+            if aes_gcm::open(key, nonce, aad, ct, bad, back) { failed++; print("FAIL forged tag accepted ", name); } else { passed++; }
         } else if kind == "sha256" {
             check(name, sha256::hash(support::unhex(f[2])), support::unhex(f[3]));
         } else if kind == "sha256rep" {

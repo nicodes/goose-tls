@@ -1,7 +1,7 @@
 // dudect-style constant-time test: Welch's t-test on the timing of two input
 // classes, with the measurements also cropped at several percentiles.
 // usage: dudect <test> <samples>
-//   tests: x25519, x25519z, cteq, leaky16, leaky256, poly, aead, chacha
+//   tests: x25519, x25519z, cteq, leaky16, leaky256, poly, aead, chacha, aesgcm
 import std;
 import os;
 import math;
@@ -135,6 +135,11 @@ fn main() {
             } else if test == "aead" {
                 t0 = clock_ns();
                 let tg = aead::seal(s, nonce, msg[0..16], msg, outb);
+                t1 = clock_ns();
+                sink += tg[0];
+            } else if test == "aesgcm" {
+                t0 = clock_ns();
+                let tg = aes_gcm::seal(s[0..16], nonce, msg[0..16], msg[0..32], outb);
                 t1 = clock_ns();
                 sink += tg[0];
             } else if test == "chacha" {

@@ -16,7 +16,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 EXE = ".exe" if os.name == "nt" else ""
 THRESHOLD = 10.0
-SECRET_TESTS = [("cteq", 200000), ("poly", 200000), ("chacha", 200000), ("aead", 200000), ("x25519", 200000), ("x25519z", 200000)]
+SECRET_TESTS = [("cteq", 200000), ("poly", 200000), ("chacha", 200000), ("aead", 200000), ("x25519", 200000), ("x25519z", 200000), ("aesgcm", 20000)]
 CONTROLS = [("leaky16", 100000)]
 
 

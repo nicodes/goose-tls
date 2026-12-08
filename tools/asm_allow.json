@@ -1,13 +1,95 @@
 {
-  "x25519_cswap": {"jumps": 0, "no_cmov": true},
-  "x25519_carry": {"jumps": 0, "no_cmov": true},
-  "x25519_mul": {"jumps": 0, "no_cmov": true},
-  "x25519_sq": {"jumps": 0, "no_cmov": true},
-  "x25519_sqn": {"jumps": 4},
-  "x25519_to_bytes": {"jumps": 8},
-  "x25519_scalarmult": {"jumps": 50},
-  "poly1305_init": {"jumps": 2},
-  "poly1305_blocks": {"jumps": 30},
-  "poly1305_finish": {"jumps": 12},
-  "chacha_core": {"jumps": 4}
+  "x25519_cswap": {
+    "jumps": 0,
+    "no_cmov": true
+  },
+  "x25519_carry": {
+    "jumps": 0,
+    "no_cmov": true
+  },
+  "x25519_mul": {
+    "jumps": 0,
+    "no_cmov": true
+  },
+  "x25519_sq": {
+    "jumps": 0,
+    "no_cmov": true
+  },
+  "x25519_sqn": {
+    "jumps": 4
+  },
+  "x25519_to_bytes": {
+    "jumps": 8
+  },
+  "x25519_scalarmult": {
+    "jumps": 50
+  },
+  "poly1305_init": {
+    "jumps": 2
+  },
+  "poly1305_blocks": {
+    "jumps": 30
+  },
+  "poly1305_finish": {
+    "jumps": 12
+  },
+  "chacha_core": {
+    "jumps": 4
+  },
+  "aes_gcm_gmul": {
+    "jumps": 0
+  },
+  "aes_gcm_sbox": {
+    "jumps": 4
+  },
+  "aes_gcm_encrypt_block": {
+    "jumps": 6
+  },
+  "aes_gcm_ghash_bytes": {
+    "jumps": 40
+  },
+  "aes_gcm_load_be64": {
+    "jumps": 2,
+    "optional": true
+  },
+  "aes_gcm_store_be64": {
+    "jumps": 2,
+    "optional": true
+  },
+  "aes_gcm_inc32": {
+    "jumps": 0,
+    "optional": true
+  },
+  "aes_gcm_ctr_xor": {
+    "jumps": 20,
+    "optional": true
+  },
+  "aes_gcm_tag_of": {
+    "jumps": 40,
+    "optional": true
+  },
+  "aes_gcm_seal": {
+    "jumps": 40,
+    "optional": true
+  },
+  "aes_gcm_open": {
+    "jumps": 40,
+    "optional": true
+  },
+  "aes_gcm_ghash_block": {
+    "jumps": 8,
+    "optional": true
+  },
+  "aes_gcm_expand_key": {
+    "jumps": 8,
+    "optional": true
+  },
+  "aes_gcm_xtime": {
+    "jumps": 0,
+    "optional": true
+  },
+  "aes_gcm_encrypt": {
+    "jumps": 8,
+    "optional": true
+  }
 }

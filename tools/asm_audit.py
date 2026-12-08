@@ -21,7 +21,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "tools" / "timing" / "dudect.goose"
 ALLOW = json.loads((ROOT / "tools" / "asm_allow.json").read_text(encoding="utf-8"))
-SECRET = re.compile(r"^_?(?P<name>(?:x25519|poly1305|chacha|aead|sha256)_[A-Za-z0-9_]*?)(?:_g\d+(?:_\d+)?)?:?$")
+SECRET = re.compile(r"^_?(?P<name>(?:x25519|poly1305|chacha|aead|aes_gcm)_[A-Za-z0-9_]*?)(?:_g\d+(?:_\d+)?)?:?$")
 LOCAL_LABEL = re.compile(r"^(?:\.?L[\w$.]+|\$LN[\w$@]+|\$LL[\w$@]+|\$[\w$@]+):")
 COND_JUMP = re.compile(r"^\s*(?:j(?!mp\b)[a-z]+|b\.[a-z]+|cbn?z|tbn?z|b(?:eq|ne|lt|le|gt|ge|cs|cc|hi|ls|mi|pl)\b)\s")
 COND_MOVE = re.compile(r"^\s*(?:cmov[a-z]+|csel|csinc|csinv|csneg|fcsel)\s")
