@@ -2,7 +2,7 @@
 namespace tls;
 
 /// The library version. goose-tls stays v0 until its owner decides otherwise.
-fn version() -> const u8[:] { return "0.1.0"; }
+fn version() -> const u8[:] { return "0.1.1"; }
 
 import .src.sha256;
 import .src.chacha;
