@@ -1,11 +1,11 @@
 // Primitive and verification benchmarks. Build native in release mode and run pinned to one CPU:
-//     goose build tools/bench/prims.goose -o prims && taskset -c 5 ./prims [filter]
-// Each line is "name value unit" so tools/bench/run.py can take medians.
-import tls from "../..";
+//     goose build benchmarks/prims.goose -o prims && taskset -c 5 ./prims [filter]
+// Each line is "name value unit" so benchmarks/run.py can take medians.
+import tls from "..";
 import std;
 import os;
 
-let PKI = embed_file("../../tests/data/pki.txt");
+let PKI = embed_file("../tests/data/pki.txt");
 
 fn unhex(s: const u8[:]) -> u8[>..] {
     var out: u8[>..] = [];

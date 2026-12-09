@@ -9,12 +9,13 @@
 <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
-<header><div class="wrap"><a class="brand" href="../">goose-tls</a><nav><a href="../">Home</a><a href="../start/">Quickstart</a><a href="../api/">API</a><a href="../contribute/">Contributing</a><a href="https://github.com/nicodes/goose-tls">GitHub</a></nav></div></header>
+<header><div class="wrap"><a class="brand" href="../">goose-tls</a><nav><a href="../">Home</a><a href="../start/">Quickstart</a><a href="../api/">API</a><a href="../benchmarks/">Benchmarks</a><a href="../contribute/">Contributing</a><a href="https://github.com/nicodes/goose-tls">GitHub</a></nav></div></header>
 <main class="wrap">
 <h1>Contributing</h1>
 <pre><code>mise run help    # list the tasks, works offline
 mise run setup   # install the pinned Goose and Python
 mise run build   # build and run the native self-check
+mise run bench   # benchmarks and reference programs (never part of test)
 mise run test    # lint, unit tests and the documentation check
 python tools/build_docs.py   # regenerate docs/ after changing source or pages</code></pre>
 <p>On Linux arm64 no Goose release binary exists, so <code>mise run setup</code> builds the pinned release tag from source, which needs git, CMake and a C++ compiler.</p>

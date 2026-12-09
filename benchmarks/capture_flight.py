@@ -1,8 +1,8 @@
-"""Record a real server's first flight for the deterministic ClientHello of tools/bench/handshake.goose.
+"""Record a real server's first flight for the deterministic ClientHello of benchmarks/handshake.goose.
 
 usage: capture_flight.py hello.bin cert.pem key.pem flight.bin [TLS_CHACHA20_POLY1305_SHA256|TLS_AES_128_GCM_SHA256]
 Runs `openssl s_server` offering one TLS 1.3 suite (ChaCha20-Poly1305 by default) and saves everything it sends before
-it waits. The ClientHello must be one made by tools/bench/handshake.goose for the same suite.
+it waits. The ClientHello must be one made by benchmarks/handshake.goose for the same suite.
 """
 import socket, subprocess, sys, time
 

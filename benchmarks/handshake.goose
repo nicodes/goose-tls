@@ -1,10 +1,10 @@
 // Client handshake benchmark by replay. The ClientHello is deterministic (fixed random), so a server flight recorded
-// once from a real server (tools/bench/capture_flight.py) can be fed to the client again and again: every iteration is
+// once from a real server (benchmarks/capture_flight.py) can be fed to the client again and again: every iteration is
 // a full client handshake (key exchange, certificate chain, CertificateVerify, Finished) without any server work.
-//     goose build tools/bench/handshake.goose -o handshake
+//     goose build benchmarks/handshake.goose -o handshake
 //     ./handshake hello hello.bin
 //     ./handshake replay flight.bin root.der [verify|skip]
-import tls from "../..";
+import tls from "..";
 import std;
 import os;
 
