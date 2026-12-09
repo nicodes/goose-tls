@@ -27,6 +27,27 @@ fn main() {
     let a = args();
     var long = false;
     for i in 1..a.len { if a[i] == "--long" { long = true; } }
+    // The four-block ChaCha20 path agrees with single blocks for every length around the block and group sizes,
+    // including a counter that wraps inside a group.
+    let ckey:   u8[32] = [11; 32];
+    let cnonce: u8[12] = [5; 12];
+    for len in [255, 256, 257, 511, 512, 1000, 1300] {
+        for start in [1, 0xfffffffe] {
+            var pt: u8[>..] = [];
+            for i in len { pt.push((i * 7) as! u8); }
+            var got: u8[>..] = [];
+            got.resize(len, 0);
+            chacha::xor(ckey, start as u32, cnonce, pt, got);
+            var want: u8[>..] = [];
+            var nth = 0;
+            while want.len < len {
+                let ks = chacha::block_bytes(ckey, (start + nth) as! u32, cnonce);
+                for i in 64 { if want.len < len { want.push(pt[want.len] ^ ks[i]); } }
+                nth++;
+            }
+            check("chacha four-block vs one-block", got, want);
+        }
+    }
     let lines = split(VECTORS, '\n');
     for line in lines {
         if line.len == 0 { continue; }
