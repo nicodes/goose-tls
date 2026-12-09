@@ -133,7 +133,7 @@ def fmt(value):
 
 def benchmarks_page():
     """The Benchmarks page, from the newest benchmarks/results/*.json and the row definitions in benchmarks/table.json."""
-    files = sorted((ROOT / "benchmarks" / "results").glob("*.json"))
+    files = sorted(f for f in (ROOT / "benchmarks" / "results").glob("*.json") if not f.stem.endswith("-native"))
     if not files:
         return "<h1>Benchmarks</h1><p>No results have been recorded yet.</p>"
     result = json.loads(files[-1].read_text(encoding="utf-8"))
@@ -141,7 +141,9 @@ def benchmarks_page():
     metrics = result["metrics"]
     machine, compilers, refs = result["machine"], result["compilers"], result["references"]
     ref_names = table["references"]
-    head = "".join(f"<th>{escape(n)}</th>" for n in ref_names)
+    ia32cap = (result.get("build") or {}).get("openssl_ia32cap")
+    dispatch = " <small>(CPU features masked, generic code)</small>" if ia32cap else " <small>(uses hardware crypto instructions)</small>"
+    head = "".join(f"<th>{escape(n)}{dispatch if ('OpenSSL' in n or 'aws-lc' in n) else ''}</th>" for n in ref_names)
     rows = []
     for row in table["rows"]:
         ours = metrics.get(row["ours"])
@@ -168,12 +170,16 @@ def benchmarks_page():
             f"<small>({fmt(ours['min'])} to {fmt(ours['max'])})</small></td>{''.join(cells)}<td>{escape(verdict)}</td><td>{escape(row['why'])}</td></tr>"
         )
     versions = ", ".join(f"{k} {v}" for k, v in refs.items())
+    b = result.get("build", {})
+    build_text = (f"Goose C compiled with {' '.join(b.get('goose_c_flags', []))} ({b.get('goose_c_compiler', 'cc')}), Rust at target-cpu {b.get('rust_target_cpu', 'default')}, "
+                  f"aws-lc-sys C code through the same wrapper") if b else "not recorded"
     return f"""<h1>Benchmarks</h1>
 <p>Measured {escape(result['date'])} on goose-tls v{escape(result['version'])} (commit <code>{escape(result['commit'][:10])}</code>).</p>
 <h2>Method</h2>
 <ul>
 <li>Machine: {escape(machine['cpu'])}, {escape(machine['os'])}, kernel {escape(machine['kernel'])}. It is shared with other jobs, so absolute numbers vary by 10 to 15 percent between runs; only the interleaved ratios inside one table are meaningful.</li>
 <li>Every program runs pinned to CPU {escape(str(result['pinning']['cpu']))} with <code>taskset</code>. The variants of a benchmark run in turn inside each of {result['pinning']['rounds']} rounds; the table shows the median and, for goose-tls, the minimum to maximum.</li>
+<li>Build flags (the same for every side): {escape(build_text)}. Everything is compared as generic CPU against generic CPU: plain x86-64 (SSE2) with no <code>-march=native</code> on the Goose C or the Rust references, the RustCrypto crates forced to their portable software paths where a switch exists (<code>aes_force_soft</code>, <code>polyval_force_soft</code>, <code>chacha20_force_soft</code>, <code>poly1305_force_soft</code>, sha2 <code>force-soft</code>, dalek <code>serial</code> backend), and OpenSSL and aws-lc run with the CPU features that give them AES-NI, SHA, PCLMULQDQ and AVX masked by <code>OPENSSL_ia32cap</code> so they run their generic code too (a mask that did not take effect is noted in the row). Without the mask OpenSSL is 15 to 60 times faster on AES and SHA, which is the gap hardware instructions would close if Goose could reach them.</li>
 <li>Builds: {escape(compilers['goose'])}, C compiler {escape(compilers['c'])}, {escape(compilers['rustc'])}, {escape(compilers['openssl'])}.</li>
 <li>References (exact versions in <code>benchmarks/reference/tlsbench/Cargo.lock</code>): {escape(versions)}. rustls rows measure the client side of an in-memory handshake with resumption and tickets off; the goose-tls handshake rows replay a recorded server flight, so both measure client work only. OpenSSL rows are <code>openssl speed</code>.</li>
 </ul>
