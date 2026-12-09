@@ -107,7 +107,7 @@
       "linux-x86_64/clang": 1,
       "linux-x86_64/gcc": 1
     },
-    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: Splits data into 16-byte blocks and a zero-padded tail. linux and darwin-x86: `cmpq $16, %rcx ; jge` (data length against the block size); darwin-x86 clang adds two cmovb that compute min(16, len - i) for the tail copy; arm64 clang unrolls the tail copy into 18 branches on the public remaining length."
   },
   "aes_gcm_ghash_key": {
     "cmov": 0,
