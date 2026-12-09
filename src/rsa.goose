@@ -37,17 +37,16 @@ fn raw_verify(spki_key: const u8[:], sig: const u8[:], mod_bits: i64&) -> u8[>..
     var ev: u64 = 0;
     for i in e.len { ev = (ev << 8) | e[i]; }
     if ev < 3 || (ev & 1) == 0 { return none; }
-    let limbs = (n.len + 3) / 4;
-    let nl = mont::from_be(n, limbs);
-    let sl = mont::from_be(sig, limbs);
-    if mont::geq(sl, nl) { return none; }
-    let ctx = mont::init(nl);
-    let m = mont::pow_small(ctx, sl, ev);
+    let ctx = rsamont::init(n);
+    var sl: rsamont::Big = [0; 153];
+    rsamont::from_be(sig, sl);
+    if rsamont::geq(sl, ctx.n, ctx.l) { return none; }
+    let m = rsamont::pow_small(ctx, sl, ev);
     var top = 0;
     var first = n[0];
     while first != 0 { top++; first >>= 1; }
     mod_bits = 8 * (n.len - 1) + top;
-    return mont::to_be(m, n.len);
+    return rsamont::to_be(m, n.len);
 }
 
 let PREFIX_256: u8[19] = [0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20];
