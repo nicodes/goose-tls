@@ -5,6 +5,7 @@ namespace ecdsa;
 import std;
 import .der;
 import .mont;
+import .p256;
 
 type Fp = u64[12];
 
@@ -368,7 +369,21 @@ fn verify(bits: i64, point: const u8[:], digest: const u8[:], sig_der: const u8[
     let w = to_mont(fo, inv_mod(s, n, nl));
     let u1 = from_mont(fo, fmul(fo, to_mont(fo, e), w));
     let u2 = from_mont(fo, fmul(fo, to_mont(fo, r), w));
-    let res = double_mul(fp, bits, u1, g, u2, q);
+    var res = Point { x: [0; 12], y: [0; 12], z: [0; 12] };
+    if bits == 256 {
+        // Four 64-bit limbs with wide multiplies; the Montgomery factor (2^256) is the same, so the values carry over.
+        var d1: i64[400] = [0; 400];
+        var d2: i64[400] = [0; 400];
+        wnaf5(u1, nl, d1);
+        wnaf5(u2, nl, d2);
+        let one = p256::from32(fp.one);
+        let pg = p256::Point { x: p256::from32(g.x), y: p256::from32(g.y), z: one };
+        let pq = p256::Point { x: p256::from32(q.x), y: p256::from32(q.y), z: one };
+        let r4 = p256::double_mul(one, d1, pg, d2, pq);
+        res = Point { x: p256::to32(r4.x), y: p256::to32(r4.y), z: p256::to32(r4.z) };
+    } else {
+        res = double_mul(fp, bits, u1, g, u2, q);
+    }
     if is_zero(res.z) { return false; }
     // x(R) mod n == r, with x = X / Z^2: compare X against r * Z^2 (and against (r + n) * Z^2 while that is below p).
     let z2 = fmul(fp, res.z, res.z);

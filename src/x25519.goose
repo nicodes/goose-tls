@@ -2,63 +2,119 @@
 // secret: scalar, k, kt, swap, x2, z2, x3, z3
 // X25519 (RFC 7748) over GF(2^255 - 19), in 100% Goose.
 //
-// Field elements use ten unsigned limbs in radix 2^25.5 (26, 25, 26, 25, ...
-// bits), so every limb product is a 32x32->64 multiply and no 128-bit type
-// is needed. The ladder is branch-free on secret data: the conditional swap
-// is a mask, and the scalar's bits are read at public positions.
+// Field elements use five unsigned limbs in radix 2^51. A limb product comes from `mul_wide` (one widening multiply,
+// two result words) and the sums of products are kept in a pair of words with `add_carry`, so no 128-bit type is
+// needed. Everything is straight-line: the ladder is branch-free on secret data, the conditional swap is a mask and the
+// scalar's bits are read at public positions. `mul_wide` and `add_carry` are single instructions (`mul`, `adc`) on
+// clang and GCC 14 or later, and fixed-latency elsewhere; the per-compiler assembly audit checks each build.
 namespace x25519;
+import std;
 
-type Fe = u64[10];
+type Fe = u64[5];
 
-let M26: u64 = 0x3ffffff;
-let M25: u64 = 0x1ffffff;
+let M51: u64 = 0x7ffffffffffff;
 
-// Carries h0..h9 once, folding the top carry back as 19 * c (2^255 = 19).
-fn carry(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64, a8: u64, a9: u64) -> Fe {
+// One 128-bit accumulator as (hi, lo).
+inline fn mac(hi: u64&, lo: u64&, a: u64, b: u64) {
+    let h, l = mul_wide(a, b);
+    let s, c = add_carry(lo, l, 0);
+    lo = s;
+    hi += h + c;
+}
+
+// Carries a sum of products h (hi, lo) down to a 51-bit limb and the carry out as one word (below 2^64).
+inline fn shr51(hi: u64, lo: u64) -> u64 { return (hi << 13) | (lo >> 51); }
+
+// Reduces five limbs of any size below 2^63 to the loose form: every limb below 2^51 except the first two, which may
+// be slightly larger. The top carry comes back as 19 * c (2^255 = 19).
+fn carry(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> Fe {
     var h0 = a0; var h1 = a1; var h2 = a2; var h3 = a3; var h4 = a4;
-    var h5 = a5; var h6 = a6; var h7 = a7; var h8 = a8; var h9 = a9;
-    var c: u64 = h0 >> 26; h0 &= M26; h1 += c;
-    c = h1 >> 25; h1 &= M25; h2 += c;
-    c = h2 >> 26; h2 &= M26; h3 += c;
-    c = h3 >> 25; h3 &= M25; h4 += c;
-    c = h4 >> 26; h4 &= M26; h5 += c;
-    c = h5 >> 25; h5 &= M25; h6 += c;
-    c = h6 >> 26; h6 &= M26; h7 += c;
-    c = h7 >> 25; h7 &= M25; h8 += c;
-    c = h8 >> 26; h8 &= M26; h9 += c;
-    c = h9 >> 25; h9 &= M25; h0 += 19 * c;
-    c = h0 >> 26; h0 &= M26; h1 += c;
-    return [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9];
+    var c: u64 = h0 >> 51; h0 &= M51; h1 += c;
+    c = h1 >> 51; h1 &= M51; h2 += c;
+    c = h2 >> 51; h2 &= M51; h3 += c;
+    c = h3 >> 51; h3 &= M51; h4 += c;
+    c = h4 >> 51; h4 &= M51; h0 += 19 * c;
+    c = h0 >> 51; h0 &= M51; h1 += c;
+    return [h0, h1, h2, h3, h4];
 }
 
 fn add(f: Fe, g: Fe) -> Fe {
-    var h: Fe = [0; 10];
-    for i in 10 { h[i] = f[i] + g[i]; }
-    return h;
+    return carry(f[0] + g[0], f[1] + g[1], f[2] + g[2], f[3] + g[3], f[4] + g[4]);
 }
 
 // f - g + 2p, so no limb goes negative while g is carried.
 fn sub(f: Fe, g: Fe) -> Fe {
-    var h: Fe = [0; 10];
-    h[0] = f[0] + 0x7ffffda - g[0];
-    for i in 1..10 {
-        // 2p's limbs are 0x3fffffe for odd i and 0x7fffffe for even i: the difference is 0x4000000 times the parity bit.
-        let odd = (i as! u64) & 1;
-        h[i] = f[i] + 0x7fffffe - odd * 0x4000000 - g[i];
-    }
-    return h;
+    return carry(f[0] + 0xfffffffffffda - g[0], f[1] + 0xffffffffffffe - g[1], f[2] + 0xffffffffffffe - g[2],
+                 f[3] + 0xffffffffffffe - g[3], f[4] + 0xffffffffffffe - g[4]);
 }
 
+// Five 128-bit sums to a loose five-limb element.
+inline fn finish(h0hi: u64, h0lo: u64, h1hi: u64, h1lo: u64, h2hi: u64, h2lo: u64, h3hi: u64, h3lo: u64, h4hi: u64, h4lo: u64) -> Fe {
+    var r0 = h0lo & M51;
+    var c = shr51(h0hi, h0lo);
+    let s1, k1 = add_carry(h1lo, c, 0);
+    let t1hi = h1hi + k1;
+    var r1 = s1 & M51;
+    c = shr51(t1hi, s1);
+    let s2, k2 = add_carry(h2lo, c, 0);
+    let t2hi = h2hi + k2;
+    var r2 = s2 & M51;
+    c = shr51(t2hi, s2);
+    let s3, k3 = add_carry(h3lo, c, 0);
+    let t3hi = h3hi + k3;
+    var r3 = s3 & M51;
+    c = shr51(t3hi, s3);
+    let s4, k4 = add_carry(h4lo, c, 0);
+    let t4hi = h4hi + k4;
+    var r4 = s4 & M51;
+    c = shr51(t4hi, s4);
+    r0 += 19 * c;
+    c = r0 >> 51; r0 &= M51; r1 += c;
+    return [r0, r1, r2, r3, r4];
+}
+
+fn mul(f: Fe, g: Fe) -> Fe {
+    let g1_19 = 19 * g[1]; let g2_19 = 19 * g[2]; let g3_19 = 19 * g[3]; let g4_19 = 19 * g[4];
+    var h0h: u64 = 0; var h0l: u64 = 0; var h1h: u64 = 0; var h1l: u64 = 0; var h2h: u64 = 0; var h2l: u64 = 0;
+    var h3h: u64 = 0; var h3l: u64 = 0; var h4h: u64 = 0; var h4l: u64 = 0;
+    mac(h0h, h0l, f[0], g[0]); mac(h0h, h0l, f[1], g4_19); mac(h0h, h0l, f[2], g3_19); mac(h0h, h0l, f[3], g2_19); mac(h0h, h0l, f[4], g1_19);
+    mac(h1h, h1l, f[0], g[1]); mac(h1h, h1l, f[1], g[0]); mac(h1h, h1l, f[2], g4_19); mac(h1h, h1l, f[3], g3_19); mac(h1h, h1l, f[4], g2_19);
+    mac(h2h, h2l, f[0], g[2]); mac(h2h, h2l, f[1], g[1]); mac(h2h, h2l, f[2], g[0]); mac(h2h, h2l, f[3], g4_19); mac(h2h, h2l, f[4], g3_19);
+    mac(h3h, h3l, f[0], g[3]); mac(h3h, h3l, f[1], g[2]); mac(h3h, h3l, f[2], g[1]); mac(h3h, h3l, f[3], g[0]); mac(h3h, h3l, f[4], g4_19);
+    mac(h4h, h4l, f[0], g[4]); mac(h4h, h4l, f[1], g[3]); mac(h4h, h4l, f[2], g[2]); mac(h4h, h4l, f[3], g[1]); mac(h4h, h4l, f[4], g[0]);
+    return finish(h0h, h0l, h1h, h1l, h2h, h2l, h3h, h3l, h4h, h4l);
+}
+
+fn sq(f: Fe) -> Fe {
+    let f0_2 = 2 * f[0]; let f1_2 = 2 * f[1]; let f1_38 = 38 * f[1]; let f2_38 = 38 * f[2]; let f3_38 = 38 * f[3];
+    let f3_19 = 19 * f[3]; let f4_19 = 19 * f[4];
+    var h0h: u64 = 0; var h0l: u64 = 0; var h1h: u64 = 0; var h1l: u64 = 0; var h2h: u64 = 0; var h2l: u64 = 0;
+    var h3h: u64 = 0; var h3l: u64 = 0; var h4h: u64 = 0; var h4l: u64 = 0;
+    mac(h0h, h0l, f[0], f[0]); mac(h0h, h0l, f1_38, f[4]); mac(h0h, h0l, f2_38, f[3]);
+    mac(h1h, h1l, f0_2, f[1]); mac(h1h, h1l, f2_38, f[4]); mac(h1h, h1l, f3_19, f[3]);
+    mac(h2h, h2l, f0_2, f[2]); mac(h2h, h2l, f[1], f[1]); mac(h2h, h2l, f3_38, f[4]);
+    mac(h3h, h3l, f0_2, f[3]); mac(h3h, h3l, f1_2, f[2]); mac(h3h, h3l, f4_19, f[4]);
+    mac(h4h, h4l, f0_2, f[4]); mac(h4h, h4l, f1_2, f[3]); mac(h4h, h4l, f[2], f[2]);
+    return finish(h0h, h0l, h1h, h1l, h2h, h2l, h3h, h3l, h4h, h4l);
+}
+
+// f * 121665: each limb product is a widening multiply, since a limb times 2^17 can pass 2^64.
 fn mul121665(f: Fe) -> Fe {
-    return carry(f[0] * 121665, f[1] * 121665, f[2] * 121665, f[3] * 121665, f[4] * 121665,
-                 f[5] * 121665, f[6] * 121665, f[7] * 121665, f[8] * 121665, f[9] * 121665);
+    var h0h: u64 = 0; var h0l: u64 = 0; var h1h: u64 = 0; var h1l: u64 = 0; var h2h: u64 = 0; var h2l: u64 = 0;
+    var h3h: u64 = 0; var h3l: u64 = 0; var h4h: u64 = 0; var h4l: u64 = 0;
+    mac(h0h, h0l, f[0], 121665);
+    mac(h1h, h1l, f[1], 121665);
+    mac(h2h, h2l, f[2], 121665);
+    mac(h3h, h3l, f[3], 121665);
+    mac(h4h, h4l, f[4], 121665);
+    return finish(h0h, h0l, h1h, h1l, h2h, h2l, h3h, h3l, h4h, h4l);
 }
 
 // Swaps f and g when mask is all ones, and leaves them when it is zero, with no branch.
 fn cswap(f: Fe&, g: Fe&, mask: u64) {
     // `mask` is 0 or all ones, built by the caller: a callee that is handed the 0/1 bit lets gcc's interprocedural range
     // analysis rewrite the XOR-and-mask as a select and emit cmov (seen on mingw gcc); an all-ones mask has no useful range.
-    for i in 10 {
+    for i in 5 {
         let x = mask & (f[i] ^ g[i]);
         f[i] ^= x;
         g[i] ^= x;
@@ -109,54 +165,24 @@ fn from_bytes(b: const u8[:]) -> Fe {
     let w0 = load64(b, 0);
     let w1 = load64(b, 8);
     let w2 = load64(b, 16);
-    let w3 = load64(b, 24) & 0x7fffffffffffffff;
-    let w: u64[5] = [w0, w1, w2, w3, 0];
-    var h: Fe = [0; 10];
-    h[0] = w[0] & M26;
-    h[1] = ((w[0] >> 26) | (w[1] << 38)) & M25;
-    h[2] = ((w[0] >> 51) | (w[1] << 13)) & M26;
-    h[3] = ((w[1] >> 13) | (w[2] << 51)) & M25;
-    h[4] = ((w[1] >> 38) | (w[2] << 26)) & M26;
-    h[5] = w[2] & M25;
-    h[6] = ((w[2] >> 25) | (w[3] << 39)) & M26;
-    h[7] = ((w[2] >> 51) | (w[3] << 13)) & M25;
-    h[8] = ((w[3] >> 12) | (w[4] << 52)) & M26;
-    h[9] = ((w[3] >> 38) | (w[4] << 26)) & M25;
-    return h;
+    let w3 = load64(b, 24);
+    return [w0 & M51, ((w0 >> 51) | (w1 << 13)) & M51, ((w1 >> 38) | (w2 << 26)) & M51,
+            ((w2 >> 25) | (w3 << 39)) & M51, (w3 >> 12) & M51];
 }
 
 /// Fully reduces a carried element mod p and writes 32 little-endian bytes.
 fn to_bytes(f: Fe) -> u8[32] {
-    var h = carry(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9]);
+    var h = carry(f[0], f[1], f[2], f[3], f[4]);
     // q = floor((h + 19) / 2^255): 1 exactly when h >= p, since h < 2p here.
-    var q: u64 = (h[0] + 19) >> 26;
-    for i in 1..10 { q = (h[i] + q) >> (26 - (i & 1)); }
+    var q: u64 = (h[0] + 19) >> 51;
+    for i in 1..5 { q = (h[i] + q) >> 51; }
     h[0] += 19 * q;
-    for i in 0..9 {
-        let sh = 26 - (i & 1);
-        h[i + 1] += h[i] >> sh;
-        h[i] &= (1 << sh) - 1;
+    for i in 0..4 {
+        h[i + 1] += h[i] >> 51;
+        h[i] &= M51;
     }
-    h[9] &= M25;
-    var w: u64[5] = [0; 5];
-    w[0] |= h[0];
-    w[0] |= h[1] << 26;
-    w[1] |= h[1] >> 38;
-    w[0] |= h[2] << 51;
-    w[1] |= h[2] >> 13;
-    w[1] |= h[3] << 13;
-    w[2] |= h[3] >> 51;
-    w[1] |= h[4] << 38;
-    w[2] |= h[4] >> 26;
-    w[2] |= h[5];
-    w[2] |= h[6] << 25;
-    w[3] |= h[6] >> 39;
-    w[2] |= h[7] << 51;
-    w[3] |= h[7] >> 13;
-    w[3] |= h[8] << 12;
-    w[4] |= h[8] >> 52;
-    w[3] |= h[9] << 38;
-    w[4] |= h[9] >> 26;
+    h[4] &= M51;
+    let w: u64[4] = [h[0] | (h[1] << 51), (h[1] >> 13) | (h[2] << 38), (h[2] >> 26) | (h[3] << 25), (h[3] >> 39) | (h[4] << 12)];
     var out: u8[32] = [0; 32];
     for i in 32 { out[i] = (w[i >> 3] >> (8 * (i & 7))) as! u8; }
     return out;
@@ -177,10 +203,10 @@ fn scalarmult(scalar: const u8[:], point: const u8[:]) -> u8[32] {
 
 // The Montgomery ladder over the clamped scalar k: the secret-handling core. Returns [x2, z2].
 fn ladder(k: const u8[:], x1: Fe) -> Fe[2] {
-    var x2: Fe = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    var z2: Fe = [0; 10];
+    var x2: Fe = [1, 0, 0, 0, 0];
+    var z2: Fe = [0; 5];
     var x3 = x1;
-    var z3:   Fe  = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    var z3:   Fe  = [1, 0, 0, 0, 0];
     var swap: u64 = 0;
     var t:    i64 = 254;
     while t >= 0 {
@@ -206,7 +232,7 @@ fn ladder(k: const u8[:], x1: Fe) -> Fe[2] {
     }
     cswap(x2, x3, 0 - swap);
     cswap(z2, z3, 0 - swap);
-    var out: Fe[2] = [[0; 10], [0; 10]];
+    var out: Fe[2] = [[0; 5], [0; 5]];
     out[0] = x2;
     out[1] = z2;
     return out;
@@ -217,67 +243,4 @@ fn base(scalar: const u8[:]) -> u8[32] {
     var nine: u8[32] = [0; 32];
     nine[0] = 9;
     return scalarmult(scalar, nine);
-}
-
-// Generated by tools/gen_fe.py.
-fn mul(f: Fe, g: Fe) -> Fe {
-    let f0 = f[0]; let g0 = g[0];
-    let f1 = f[1]; let g1 = g[1];
-    let f2 = f[2]; let g2 = g[2];
-    let f3 = f[3]; let g3 = g[3];
-    let f4 = f[4]; let g4 = g[4];
-    let f5 = f[5]; let g5 = g[5];
-    let f6 = f[6]; let g6 = g[6];
-    let f7 = f[7]; let g7 = g[7];
-    let f8 = f[8]; let g8 = g[8];
-    let f9 = f[9]; let g9 = g[9];
-    let f1_2 = 2 * f1;
-    let f3_2 = 2 * f3;
-    let f5_2 = 2 * f5;
-    let f7_2 = 2 * f7;
-    let f9_2 = 2 * f9;
-    let g1_19 = 19 * g1;
-    let g2_19 = 19 * g2;
-    let g3_19 = 19 * g3;
-    let g4_19 = 19 * g4;
-    let g5_19 = 19 * g5;
-    let g6_19 = 19 * g6;
-    let g7_19 = 19 * g7;
-    let g8_19 = 19 * g8;
-    let g9_19 = 19 * g9;
-    let h0: u64 = f0 * g0 + f1_2 * g9_19 + f2 * g8_19 + f3_2 * g7_19 + f4 * g6_19 + f5_2 * g5_19 + f6 * g4_19 + f7_2 * g3_19 + f8 * g2_19 + f9_2 * g1_19;
-    let h1: u64 = f0 * g1 + f1 * g0 + f2 * g9_19 + f3 * g8_19 + f4 * g7_19 + f5 * g6_19 + f6 * g5_19 + f7 * g4_19 + f8 * g3_19 + f9 * g2_19;
-    let h2: u64 = f0 * g2 + f1_2 * g1 + f2 * g0 + f3_2 * g9_19 + f4 * g8_19 + f5_2 * g7_19 + f6 * g6_19 + f7_2 * g5_19 + f8 * g4_19 + f9_2 * g3_19;
-    let h3: u64 = f0 * g3 + f1 * g2 + f2 * g1 + f3 * g0 + f4 * g9_19 + f5 * g8_19 + f6 * g7_19 + f7 * g6_19 + f8 * g5_19 + f9 * g4_19;
-    let h4: u64 = f0 * g4 + f1_2 * g3 + f2 * g2 + f3_2 * g1 + f4 * g0 + f5_2 * g9_19 + f6 * g8_19 + f7_2 * g7_19 + f8 * g6_19 + f9_2 * g5_19;
-    let h5: u64 = f0 * g5 + f1 * g4 + f2 * g3 + f3 * g2 + f4 * g1 + f5 * g0 + f6 * g9_19 + f7 * g8_19 + f8 * g7_19 + f9 * g6_19;
-    let h6: u64 = f0 * g6 + f1_2 * g5 + f2 * g4 + f3_2 * g3 + f4 * g2 + f5_2 * g1 + f6 * g0 + f7_2 * g9_19 + f8 * g8_19 + f9_2 * g7_19;
-    let h7: u64 = f0 * g7 + f1 * g6 + f2 * g5 + f3 * g4 + f4 * g3 + f5 * g2 + f6 * g1 + f7 * g0 + f8 * g9_19 + f9 * g8_19;
-    let h8: u64 = f0 * g8 + f1_2 * g7 + f2 * g6 + f3_2 * g5 + f4 * g4 + f5_2 * g3 + f6 * g2 + f7_2 * g1 + f8 * g0 + f9_2 * g9_19;
-    let h9: u64 = f0 * g9 + f1 * g8 + f2 * g7 + f3 * g6 + f4 * g5 + f5 * g4 + f6 * g3 + f7 * g2 + f8 * g1 + f9 * g0;
-    return carry(h0, h1, h2, h3, h4, h5, h6, h7, h8, h9);
-}
-
-fn sq(f: Fe) -> Fe {
-    let f0 = f[0];
-    let f1 = f[1];
-    let f2 = f[2];
-    let f3 = f[3];
-    let f4 = f[4];
-    let f5 = f[5];
-    let f6 = f[6];
-    let f7 = f[7];
-    let f8 = f[8];
-    let f9 = f[9];
-    let h0: u64 = f0 * f0 + 76 * f1 * f9 + 38 * f2 * f8 + 76 * f3 * f7 + 38 * f4 * f6 + 38 * f5 * f5;
-    let h1: u64 = 2 * f0 * f1 + 38 * f2 * f9 + 38 * f3 * f8 + 38 * f4 * f7 + 38 * f5 * f6;
-    let h2: u64 = 2 * f0 * f2 + 2 * f1 * f1 + 76 * f3 * f9 + 38 * f4 * f8 + 76 * f5 * f7 + 19 * f6 * f6;
-    let h3: u64 = 2 * f0 * f3 + 2 * f1 * f2 + 38 * f4 * f9 + 38 * f5 * f8 + 38 * f6 * f7;
-    let h4: u64 = 2 * f0 * f4 + 4 * f1 * f3 + f2 * f2 + 76 * f5 * f9 + 38 * f6 * f8 + 38 * f7 * f7;
-    let h5: u64 = 2 * f0 * f5 + 2 * f1 * f4 + 2 * f2 * f3 + 38 * f6 * f9 + 38 * f7 * f8;
-    let h6: u64 = 2 * f0 * f6 + 4 * f1 * f5 + 2 * f2 * f4 + 2 * f3 * f3 + 76 * f7 * f9 + 19 * f8 * f8;
-    let h7: u64 = 2 * f0 * f7 + 2 * f1 * f6 + 2 * f2 * f5 + 2 * f3 * f4 + 38 * f8 * f9;
-    let h8: u64 = 2 * f0 * f8 + 4 * f1 * f7 + 2 * f2 * f6 + 4 * f3 * f5 + f4 * f4 + 38 * f9 * f9;
-    let h9: u64 = 2 * f0 * f9 + 2 * f1 * f8 + 2 * f2 * f7 + 2 * f3 * f6 + 2 * f4 * f5;
-    return carry(h0, h1, h2, h3, h4, h5, h6, h7, h8, h9);
 }
