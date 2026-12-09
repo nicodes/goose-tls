@@ -7,3 +7,4 @@ a{color:var(--link)}header{border-bottom:1px solid var(--line)}
 pre,code{background:var(--code);font:14px/1.5 ui-monospace,monospace}code{padding:.1em .3em;border-radius:4px}
 pre{padding:.75rem 1rem;overflow:auto;border:1px solid var(--line);border-radius:6px}pre code{padding:0}
 .api-item{border-top:1px solid var(--line);padding:.5rem 0}.api-item p{margin:.25rem 0;color:var(--muted)}
+table.bench{border-collapse:collapse;font-size:14px}table.bench td,table.bench th{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}

@@ -9,6 +9,7 @@ The API outline comes from source: every top-level fn, struct and let preceded b
 import argparse
 from html import escape
 from pathlib import Path
+import json
 import re
 import sys
 
@@ -26,6 +27,7 @@ a{color:var(--link)}header{border-bottom:1px solid var(--line)}
 pre,code{background:var(--code);font:14px/1.5 ui-monospace,monospace}code{padding:.1em .3em;border-radius:4px}
 pre{padding:.75rem 1rem;overflow:auto;border:1px solid var(--line);border-radius:6px}pre code{padding:0}
 .api-item{border-top:1px solid var(--line);padding:.5rem 0}.api-item p{margin:.25rem 0;color:var(--muted)}
+table.bench{border-collapse:collapse;font-size:14px}table.bench td,table.bench th{border:1px solid var(--line);padding:.3rem .5rem;text-align:left;vertical-align:top}
 """
 
 # slug: (label, description)
@@ -33,6 +35,7 @@ PAGES = {
     "": ("Home", "TLS for Goose, written entirely in Goose"),
     "start": ("Quickstart", "Install Goose and import goose-tls"),
     "api": ("API", "Every public function, type and constant, generated from source"),
+    "benchmarks": ("Benchmarks", "Measured speed and memory against rustls, RustCrypto and OpenSSL"),
     "contribute": ("Contributing", "Commands for building and testing goose-tls"),
 }
 
@@ -117,9 +120,74 @@ CONTRIBUTE = """<h1>Contributing</h1>
 <pre><code>mise run help    # list the tasks, works offline
 mise run setup   # install the pinned Goose and Python
 mise run build   # build and run the native self-check
+mise run bench   # benchmarks and reference programs (never part of test)
 mise run test    # lint, unit tests and the documentation check
 python tools/build_docs.py   # regenerate docs/ after changing source or pages</code></pre>
 <p>On Linux arm64 no Goose release binary exists, so <code>mise run setup</code> builds the pinned release tag from source, which needs git, CMake and a C++ compiler.</p>
+"""
+
+
+def fmt(value):
+    return f"{value:,.0f}" if value >= 100 else f"{value:.1f}"
+
+
+def benchmarks_page():
+    """The Benchmarks page, from the newest benchmarks/results/*.json and the row definitions in benchmarks/table.json."""
+    files = sorted((ROOT / "benchmarks" / "results").glob("*.json"))
+    if not files:
+        return "<h1>Benchmarks</h1><p>No results have been recorded yet.</p>"
+    result = json.loads(files[-1].read_text(encoding="utf-8"))
+    table = json.loads((ROOT / "benchmarks" / "table.json").read_text(encoding="utf-8"))
+    metrics = result["metrics"]
+    machine, compilers, refs = result["machine"], result["compilers"], result["references"]
+    ref_names = table["references"]
+    head = "".join(f"<th>{escape(n)}</th>" for n in ref_names)
+    rows = []
+    for row in table["rows"]:
+        ours = metrics.get(row["ours"])
+        if not ours:
+            continue
+        low = row.get("lower_is_better", False)
+        cells, best = [], None
+        for n in ref_names:
+            key = row["refs"].get(n)
+            m = metrics.get(key) if key else None
+            if m:
+                cells.append(f"<td>{fmt(m['median'])}</td>")
+                better = best is None or (m["median"] < best if low else m["median"] > best)
+                best = m["median"] if better else best
+            else:
+                cells.append("<td></td>")
+        if best is None:
+            verdict = "no reference"
+        else:
+            ratio = (best / ours["median"]) if low else (ours["median"] / best)
+            verdict = ("ahead" if ratio >= 1.1 else "parity" if ratio >= 0.9 else "behind") + f" ({ratio:.2f}x of the best reference)"
+        rows.append(
+            f"<tr><td>{escape(row['label'])} <small>{escape(row['unit'])}</small></td><td><b>{fmt(ours['median'])}</b> "
+            f"<small>({fmt(ours['min'])} to {fmt(ours['max'])})</small></td>{''.join(cells)}<td>{escape(verdict)}</td><td>{escape(row['why'])}</td></tr>"
+        )
+    versions = ", ".join(f"{k} {v}" for k, v in refs.items())
+    return f"""<h1>Benchmarks</h1>
+<p>Measured {escape(result['date'])} on goose-tls v{escape(result['version'])} (commit <code>{escape(result['commit'][:10])}</code>).</p>
+<h2>Method</h2>
+<ul>
+<li>Machine: {escape(machine['cpu'])}, {escape(machine['os'])}, kernel {escape(machine['kernel'])}. It is shared with other jobs, so absolute numbers vary by 10 to 15 percent between runs; only the interleaved ratios inside one table are meaningful.</li>
+<li>Every program runs pinned to CPU {escape(str(result['pinning']['cpu']))} with <code>taskset</code>. The variants of a benchmark run in turn inside each of {result['pinning']['rounds']} rounds; the table shows the median and, for goose-tls, the minimum to maximum.</li>
+<li>Builds: {escape(compilers['goose'])}, C compiler {escape(compilers['c'])}, {escape(compilers['rustc'])}, {escape(compilers['openssl'])}.</li>
+<li>References (exact versions in <code>benchmarks/reference/tlsbench/Cargo.lock</code>): {escape(versions)}. rustls rows measure the client side of an in-memory handshake with resumption and tickets off; the goose-tls handshake rows replay a recorded server flight, so both measure client work only. OpenSSL rows are <code>openssl speed</code>.</li>
+</ul>
+<h2>Results</h2>
+<table class="bench">
+<tr><th>Benchmark</th><th>goose-tls</th>{head}<th>Verdict</th><th>Why</th></tr>
+{"".join(rows)}
+</table>
+<p>Verdicts compare goose-tls with the fastest reference in the row (memory: the smallest). Ahead is at least 1.1 times, parity is within 10 percent.</p>
+<h2>Rerun</h2>
+<pre><code>mise run bench                  # everything, writes benchmarks/results/
+mise run bench -- prims         # one benchmark: prims, handshake, bulk or memory
+python benchmarks/run.py --cpu 5 --rounds 7</code></pre>
+<p>The reference programs build with <code>cargo --locked</code> into the git-ignored <code>.artifacts/bench</code>. Benchmarks never run as part of <code>mise run test</code>. This page is generated from the newest file in <code>benchmarks/results/</code>.</p>
 """
 
 
@@ -140,7 +208,7 @@ def api_page():
 
 
 def build():
-    bodies = {"": HOME, "start": start_page(), "api": api_page(), "contribute": CONTRIBUTE}
+    bodies = {"": HOME, "start": start_page(), "api": api_page(), "benchmarks": benchmarks_page(), "contribute": CONTRIBUTE}
     files = {"assets/site.css": CSS, ".nojekyll": ""}
     for slug, body in bodies.items():
         label, description = PAGES[slug]

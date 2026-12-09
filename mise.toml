@@ -67,3 +67,7 @@ run = [
 [tasks."test:docs"]
 description = "Build the documentation site and check its links and API outline"
 run = "python tools/build_docs.py --check"
+
+[tasks.bench]
+description = "Run the benchmarks and the reference programs, and write benchmarks/results/ (never part of test)"
+run = "python benchmarks/run.py"
