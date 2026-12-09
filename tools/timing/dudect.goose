@@ -139,7 +139,7 @@ fn main() {
                 sink += tg[0];
             } else if test == "aesgcm" {
                 t0 = clock_ns();
-                let tg = aes_gcm::seal(s[0..16], nonce, msg[0..16], msg[0..32], outb);
+                let tg = aes_gcm::seal(s[0..16], nonce, msg[0..16], msg[0..100], outb);
                 t1 = clock_ns();
                 sink += tg[0];
             } else if test == "chacha" {

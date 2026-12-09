@@ -21,17 +21,45 @@
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
+  "aes_gcm_bit_transpose": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_bswap": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_byte_transpose": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_clmul_hi": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_clmul_lo": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
   "aes_gcm_ctr_xor": {
     "cmov": 0,
     "unexplained": 0,
-    "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
   },
-  "aes_gcm_encrypt_block": {
+  "aes_gcm_encrypt4": {
     "cmov": 0,
-    "unexplained": {
-      "windows-amd64/cl": 1
-    },
-    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: windows-amd64/cl: `cmp r15, 10 ; jae` where r15 is the round counter (the source's `if round < 10`, skipping MixColumns in the last round)."
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_encrypt_planes": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
   },
   "aes_gcm_expand_key": {
     "cmov": 0,
@@ -39,22 +67,12 @@
       "linux-x86_64/gcc": 1,
       "windows-amd64/cl": 6
     },
-    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: The only source condition is `w % 4 == 0` on the schedule position. linux-x86_64/gcc: one `jne` inside the unrolled loop; windows-amd64/cl: six `cmp QWORD PTR tvNNN[rsp], 0 ; jne` on spilled loop-induction temporaries (tv886, tv874, tv866, ...), one per unrolled `w % 4` test."
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
   },
-  "aes_gcm_ghash_block": {
-    "cmov": {
-      "darwin-arm64/clang": 1,
-      "darwin-arm64/gcc": 1,
-      "darwin-x86_64/clang": 1,
-      "darwin-x86_64/gcc": 1,
-      "linux-aarch64/clang": 1,
-      "linux-x86_64/clang": 1,
-      "windows-amd64/clang": 1
-    },
-    "unexplained": {
-      "windows-amd64/cl": 1
-    },
-    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: Every conditional move or branch is `cmp %r13, $64` / `cmp r8, 64` on the bit counter i (the source's `if i < 64` choosing x_hi or x_lo): clang x86 and arm64 `cmovb`/`csel ..., lo`, cl `jae`. The secret bit itself is masked with btq/sbfx arithmetic."
+  "aes_gcm_from_planes": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
   },
   "aes_gcm_ghash_bytes": {
     "cmov": {
@@ -73,57 +91,87 @@
       "linux-x86_64/clang": 1,
       "linux-x86_64/gcc": 1
     },
-    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: Splits data into 16-byte blocks and a zero-padded tail. linux and darwin-x86: `cmpq $16, %rcx ; jge` (data length against the block size); darwin-x86 clang adds two cmovb that compute min(16, len - i) for the tail copy; arm64 clang unrolls the tail copy into 18 branches on the public remaining length."
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
   },
-  "aes_gcm_gmul": {
-    "cmov": {
-      "windows-amd64/clang": 1
-    },
-    "unexplained": 0,
-    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: windows-amd64/clang: `cmpl $128, %edx ; cmovael %r9d, %eax` compiles the xtime mask `0x1b & (0 - (a >> 7 & 1))` into a conditional move on the secret byte a. cmov has data-independent timing on x86 (Intel DOIT and AMD guidance), so this is accepted on x86 only; replacing the mask with a multiplication made clang emit up to nine such moves elsewhere (tried and reverted). Draft 39."
-  },
-  "aes_gcm_inc32": {
+  "aes_gcm_ghash_key": {
     "cmov": 0,
     "unexplained": 0,
-    "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
   },
-  "aes_gcm_load_be64": {
-    "cmov": {
-      "darwin-arm64/clang": 1,
-      "darwin-arm64/gcc": 1,
-      "linux-aarch64/clang": 1
-    },
-    "unexplained": 0,
-    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: arm64 clang: `subs x8, x1, x2 ; csel x9, xzr, x8, lo` computes max(0, len - offset) for the out-of-range message of the bounds-check failure (the select feeds only gs_idxfail); public offset and length."
-  },
-  "aes_gcm_sbox": {
+  "aes_gcm_ghash_mul": {
     "cmov": 0,
     "unexplained": 0,
-    "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_le64": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_mix_columns": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_prepare": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_put64": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_rev64": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_rev8": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_rot1": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_rot2": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
   },
   "aes_gcm_seal": {
     "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
-  "aes_gcm_store_be64": {
-    "cmov": {
-      "darwin-arm64/clang": 1,
-      "darwin-arm64/gcc": 1,
-      "linux-aarch64/clang": 1
-    },
+  "aes_gcm_shift_rows_plane": {
+    "cmov": 0,
     "unexplained": 0,
-    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: arm64 clang: `mov w8, #16 ; subs x8, x8, x1 ; csel x8, xzr, x8, lo` computes max(0, 16 - offset) for the bounds-check failure message (feeds only gs_idxfail); public offset."
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_sub_bytes": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
+  },
+  "aes_gcm_sub_word": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
   },
   "aes_gcm_tag_of": {
     "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
-  "aes_gcm_xtime": {
+  "aes_gcm_to_planes": {
     "cmov": 0,
     "unexplained": 0,
-    "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
+    "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: pending the CI listings."
   },
   "chacha_block_bytes": {
     "cmov": 0,
