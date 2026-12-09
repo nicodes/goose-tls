@@ -51,6 +51,9 @@ struct Config {
     now: i64 = 0,
     /// Trust Mozilla's bundled root certificates (see client_add_trust_anchor for more).
     bundled_roots: bool = true,
+    /// Keep the server's certificate chain after the handshake so peer_certificates can return it. Off by default: the
+    /// chain is several kilobytes per connection that nothing else needs once it has been verified.
+    keep_peer_certificates: bool = false,
     /// Skip checking the server's certificate chain and signature. Insecure: only for protocol tests.
     insecure_skip_certificate_verification: bool = false,
 }
@@ -83,7 +86,7 @@ enum DetailState {
 /// global `var conn = ClientConnection { .. };` and start it with client_init.
 root struct ClientConnection {
     config:             Config        = Config {},
-    server_name:        u8[>..]       = [],
+    server_name:        u8[..255]     = [],
     state:              DetailState   = DetailState.WaitServerHello,
     suite:              i64           = 0,
     inbuf:              u8[>..]       = [],
@@ -92,26 +95,26 @@ root struct ClientConnection {
     app_in:             u8[>..]       = [],
     transcript:         sha256::State = sha256::init(),
     client_random:      u8[32]        = [0; 32],
-    session_id:         u8[>..]       = [],
+    session_id:         u8[..32]      = [],
     kx_secret:          u8[32]        = [0; 32],
     handshake_secret:   u8[32]        = [0; 32],
     client_hs_secret:   u8[32]        = [0; 32],
     server_hs_secret:   u8[32]        = [0; 32],
     client_ap_secret:   u8[32]        = [0; 32],
     server_ap_secret:   u8[32]        = [0; 32],
-    resumption_master:  u8[32]        = [0; 32],
     read_keys:          DetailKeys    = DetailKeys {},
     write_keys:         DetailKeys    = DetailKeys {},
-    peer_certs:         u8[>..]       = [],
+    kept_certs:         u8[>..]       = [],
     extra_roots:        u8[>..]       = [],
     verify_scheme:      i64           = 0,
-    verify_sig:         u8[>..]       = [],
+    verify_sig:         u8[..1024]    = [],
     verify_hash:        u8[32]        = [0; 32],
-    alpn_selected:      u8[>..]       = [],
+    alpn_selected:      u8[..255]     = [],
     peer_closed_notify: bool          = false,
     error:              Error         = Error {},
+    out_pos:            i64           = 0,
+    out_sent:           i64           = 0,
     rx:                 u8[8192]      = [0; 8192],
-    tx:                 u8[8192]      = [0; 8192],
 }
 
 fn detail_sni(out: u8[>..]&, name: const u8[:]) {
@@ -201,6 +204,7 @@ fn client_init(c: ClientConnection&, config: Config, server_name: const u8[:], r
     if config.now == 0 && !config.insecure_skip_certificate_verification {
         return detail_error(ErrorKind.CertificateNotVerified, "set Config.now to the current Unix time");
     }
+    if server_name.len > 255 { return detail_error(ErrorKind.InvalidInput, "server name too long"); }
     if server_name.len == 0 && !config.insecure_skip_certificate_verification {
         return detail_error(ErrorKind.InvalidInput, "a server name is required to verify the certificate");
     }
@@ -326,17 +330,17 @@ fn detail_certificate(c: ClientConnection&, msg: const u8[:]) -> Error {
     let total = detail_get_u24(r);
     var lr = detail_reader(detail_get_bytes(r, total));
     if !r.ok || detail_left(r) != 0 || ctx_len != 0 { return detail_fail(c, ErrorKind.Decode, "Certificate", 50); }
-    c.peer_certs.clear();
+    c.app_in.clear();
     while detail_left(lr) > 0 {
         let n = detail_get_u24(lr);
         let der = detail_get_bytes(lr, n);
         let ext_len = detail_get_u16(lr);
         detail_get_bytes(lr, ext_len);
         if !lr.ok || n == 0 { return detail_fail(c, ErrorKind.Decode, "Certificate entry", 50); }
-        detail_put_u24(c.peer_certs, n);
-        c.peer_certs.append(der);
+        detail_put_u24(c.app_in, n);
+        c.app_in.append(der);
     }
-    if c.peer_certs.len == 0 { return detail_fail(c, ErrorKind.Decode, "empty certificate list", 50); }
+    if c.app_in.len == 0 { return detail_fail(c, ErrorKind.Decode, "empty certificate list", 50); }
     sha256::update(c.transcript, msg);
     c.state = DetailState.WaitCertificateVerify;
     return Error {};
@@ -353,16 +357,16 @@ fn detail_check_certificate(c: ClientConnection&) -> Error {
     var no_roots: u8[>..] = [];
     var reason = chain::Reason.UnknownIssuer;
     if c.config.bundled_roots {
-        reason = chain::verify(c.peer_certs[..], c.server_name[..], c.config.now, roots::bundled(), c.extra_roots[..]);
+        reason = chain::verify(c.app_in[..], c.server_name[..], c.config.now, roots::bundled(), c.extra_roots[..]);
     } else {
-        reason = chain::verify(c.peer_certs[..], c.server_name[..], c.config.now, no_roots[..], c.extra_roots[..]);
+        reason = chain::verify(c.app_in[..], c.server_name[..], c.config.now, no_roots[..], c.extra_roots[..]);
     }
     if reason != chain::Reason.Ok { return detail_fail(c, ErrorKind.BadCertificate, chain::describe(reason), 42); }
     var offered = false;
     for s in c.config.signature_schemes { if s == c.verify_scheme { offered = true; } }
     if !offered { return detail_fail(c, ErrorKind.Unsupported, "signature scheme was not offered", 47); }
     var pos = 0;
-    let leaf = x509::parse(chain::next_entry(c.peer_certs[..], pos));
+    let leaf = x509::parse(chain::next_entry(c.app_in[..], pos));
     if !leaf.ok { return detail_fail(c, ErrorKind.BadCertificate, "malformed certificate", 42); }
     var content: u8[>..] = [];
     for i in 64 { content.push(0x20); }
@@ -396,6 +400,7 @@ fn detail_certificate_verify(c: ClientConnection&, msg: const u8[:]) -> Error {
     let n = detail_get_u16(r);
     let sig = detail_get_bytes(r, n);
     if !r.ok || detail_left(r) != 0 { return detail_fail(c, ErrorKind.Decode, "CertificateVerify", 50); }
+    if n > 1024 { return detail_fail(c, ErrorKind.TooLarge, "CertificateVerify signature too large", 50); }
     c.verify_sig.clear();
     c.verify_sig.append(sig);
     c.verify_hash = detail_snapshot(c.transcript);
@@ -406,6 +411,24 @@ fn detail_certificate_verify(c: ClientConnection&, msg: const u8[:]) -> Error {
     sha256::update(c.transcript, msg);
     c.state = DetailState.WaitFinished;
     return Error {};
+}
+
+// Wipes and frees what only the handshake needed: the key-exchange and handshake secrets, the transcript hash, the
+// certificate chain (unless the configuration keeps it), the CertificateVerify signature and the extra roots. A
+// connection that stays open for hours then holds the traffic keys and its buffers, and nothing else.
+fn detail_release_handshake_state(c: ClientConnection&) {
+    c.kx_secret = [0; 32];
+    c.handshake_secret = [0; 32];
+    c.client_hs_secret = [0; 32];
+    c.server_hs_secret = [0; 32];
+    c.transcript = sha256::init();
+    c.verify_hash = [0; 32];
+    c.verify_scheme = 0;
+    c.verify_sig.clear();
+    c.extra_roots.clear();
+    c.session_id.clear();
+    if c.config.keep_peer_certificates { c.kept_certs.append(c.app_in); }
+    c.app_in.clear();
 }
 
 fn detail_finished(c: ClientConnection&, msg: const u8[:]) -> Error {
@@ -428,9 +451,9 @@ fn detail_finished(c: ClientConnection&, msg: const u8[:]) -> Error {
     if c.config.compatibility_mode { detail_plain_record(c.outbuf, DETAIL_CT_CHANGE_CIPHER_SPEC, 0x0303, [1]); }
     detail_protect(c.outbuf, c.write_keys, DETAIL_CT_HANDSHAKE, fin);
     sha256::update(c.transcript, fin);
-    c.resumption_master = detail_derive_secret(master, "res master", detail_snapshot(c.transcript));
     detail_install_keys(c.write_keys, c.suite, c.client_ap_secret);
     detail_install_keys(c.read_keys, c.suite, c.server_ap_secret);
+    detail_release_handshake_state(c);
     c.state = DetailState.Connected;
     return Error {};
 }
@@ -469,24 +492,45 @@ fn detail_handshake_message(c: ClientConnection&, msg: const u8[:]) -> Error {
     return detail_fail(c, ErrorKind.UnexpectedMessage, "unexpected handshake message", 10);
 }
 
-// Splits the handshake byte stream into messages and handles each one.
-fn detail_drain_handshake(c: ClientConnection&) -> Error {
-    while c.hs_buf.len >= 4 {
-        let n = (c.hs_buf[1] as i64) * 65536 + (c.hs_buf[2] as i64) * 256 + c.hs_buf[3];
-        if n > 65536 { return detail_fail(c, ErrorKind.TooLarge, "handshake message too large", 80); }
-        if c.hs_buf.len < 4 + n { break; }
-        var msg: u8[>..] = [];
-        msg.append(c.hs_buf[0..4 + n]);
+// Handles every complete handshake message at the start of buf and returns how many bytes it used, or -1 on error
+// (the connection is then failed). Incomplete trailing bytes are left for the caller to keep.
+fn detail_handshake_messages(c: ClientConnection&, buf: const u8[:]) -> i64 {
+    var pos = 0;
+    while buf.len - pos >= 4 {
+        let n = (buf[pos + 1] as i64) * 65536 + (buf[pos + 2] as i64) * 256 + buf[pos + 3];
+        if n > 65536 { detail_fail(c, ErrorKind.TooLarge, "handshake message too large", 80); return -1; }
+        if buf.len - pos < 4 + n { break; }
         let before = c.state;
-        let e = detail_handshake_message(c, msg);
-        if !ok(e) { return e; }
-        var rest: u8[>..] = [];
-        rest.append(c.hs_buf[4 + n..c.hs_buf.len]);
-        c.hs_buf = copy(rest);
+        let e = detail_handshake_message(c, buf[pos..pos + 4 + n]);
+        if !ok(e) { return -1; }
+        pos += 4 + n;
         // Keys change at ServerHello and server Finished: nothing may follow in the same record flight.
-        if before == DetailState.WaitServerHello && c.hs_buf.len != 0 {
-            return detail_fail(c, ErrorKind.UnexpectedMessage, "data after ServerHello", 10);
+        if before == DetailState.WaitServerHello && pos != buf.len {
+            detail_fail(c, ErrorKind.UnexpectedMessage, "data after ServerHello", 10);
+            return -1;
         }
+    }
+    return pos;
+}
+
+// Takes handshake bytes from a record. Whole messages are handled straight from `data`; only a fragment of a
+// message that continues in the next record is kept in hs_buf, so most connections never touch that buffer.
+fn detail_drain_handshake(c: ClientConnection&, data: const u8[:]) -> Error {
+    if c.hs_buf.len == 0 {
+        let used = detail_handshake_messages(c, data);
+        if used < 0 { return c.error; }
+        if used < data.len { c.hs_buf.append(data[used..data.len]); }
+        return Error {};
+    }
+    c.hs_buf.append(data);
+    let used = detail_handshake_messages(c, c.hs_buf[..]);
+    if used < 0 { return c.error; }
+    if used >= c.hs_buf.len {
+        c.hs_buf.clear();
+    } else if used > 0 {
+        var rest: u8[>..] = [];
+        rest.append(c.hs_buf[used..c.hs_buf.len]);
+        c.hs_buf = copy(rest);
     }
     return Error {};
 }
@@ -515,8 +559,7 @@ fn detail_record(c: ClientConnection&, typ: i64, header: const u8[:], body: cons
             return detail_fail(c, ErrorKind.BadRecordMac, "record authentication failed", 20);
         }
         if inner == DETAIL_CT_HANDSHAKE {
-            c.hs_buf.append(data);
-            return detail_drain_handshake(c);
+            return detail_drain_handshake(c, data[..]);
         }
         if inner == DETAIL_CT_ALERT { return detail_alert(c, data); }
         if inner == DETAIL_CT_APPLICATION_DATA {
@@ -527,36 +570,51 @@ fn detail_record(c: ClientConnection&, typ: i64, header: const u8[:], body: cons
         return detail_fail(c, ErrorKind.UnexpectedMessage, "unknown inner content type", 10);
     }
     if typ == DETAIL_CT_HANDSHAKE {
-        c.hs_buf.append(body);
-        return detail_drain_handshake(c);
+        return detail_drain_handshake(c, body);
     }
     if typ == DETAIL_CT_ALERT { return detail_alert(c, body); }
     return detail_fail(c, ErrorKind.UnexpectedMessage, "unexpected record type", 10);
+}
+
+// Handles every complete record at the start of buf and returns how many bytes it used, or -1 on error.
+fn detail_records(c: ClientConnection&, buf: const u8[:]) -> i64 {
+    var pos = 0;
+    while buf.len - pos >= 5 {
+        let typ = buf[pos] as i64;
+        let len = (buf[pos + 3] as i64) * 256 + buf[pos + 4];
+        if len > DETAIL_MAX_PLAINTEXT + 256 { detail_fail(c, ErrorKind.TooLarge, "record too large", 22); return -1; }
+        if buf.len - pos < 5 + len { break; }
+        var header: u8[5] = [0; 5];
+        for i in 5 { header[i] = buf[pos + i]; }
+        let e = detail_record(c, typ, header, buf[pos + 5..pos + 5 + len]);
+        pos += 5 + len;
+        if !ok(e) { return -1; }
+        if c.state == DetailState.Failed { return -1; }
+    }
+    return pos;
 }
 
 /// Feeds bytes received from the peer into the connection and processes every complete record.
 /// Returns the first error; after an error the connection is failed and a fatal alert is queued for write_tls.
 fn read_tls(c: ClientConnection&, data: const u8[:]) -> Error {
     if c.state == DetailState.Failed { return c.error; }
-    c.inbuf.append(data);
-    var pos = 0;
-    while c.inbuf.len - pos >= 5 {
-        let typ = c.inbuf[pos] as i64;
-        let len = (c.inbuf[pos + 3] as i64) * 256 + c.inbuf[pos + 4];
-        if len > DETAIL_MAX_PLAINTEXT + 256 { return detail_fail(c, ErrorKind.TooLarge, "record too large", 22); }
-        if c.inbuf.len - pos < 5 + len { break; }
-        var header: u8[5] = [0; 5];
-        for i in 5 { header[i] = c.inbuf[pos + i]; }
-        var body: u8[>..] = [];
-        body.append(c.inbuf[pos + 5..pos + 5 + len]);
-        pos += 5 + len;
-        let e = detail_record(c, typ, header, body);
-        if !ok(e) { return e; }
-        if c.state == DetailState.Failed { return c.error; }
+    if c.inbuf.len == 0 {
+        // The usual case: records are read straight from the caller's bytes and only a partial record is kept.
+        let used = detail_records(c, data);
+        if used < 0 { return c.error; }
+        if used < data.len { c.inbuf.append(data[used..data.len]); }
+        return Error {};
     }
-    var rest: u8[>..] = [];
-    rest.append(c.inbuf[pos..c.inbuf.len]);
-    c.inbuf = copy(rest);
+    c.inbuf.append(data);
+    let used = detail_records(c, c.inbuf[..]);
+    if used < 0 { return c.error; }
+    if used >= c.inbuf.len {
+        c.inbuf.clear();
+    } else if used > 0 {
+        var rest: u8[>..] = [];
+        rest.append(c.inbuf[used..c.inbuf.len]);
+        c.inbuf = copy(rest);
+    }
     return Error {};
 }
 
@@ -581,10 +639,9 @@ fn client_reset(c: ClientConnection&) {
     c.server_hs_secret = [0; 32];
     c.client_ap_secret = [0; 32];
     c.server_ap_secret = [0; 32];
-    c.resumption_master = [0; 32];
     c.read_keys = DetailKeys {};
     c.write_keys = DetailKeys {};
-    c.peer_certs.clear();
+    c.kept_certs.clear();
     c.extra_roots.clear();
     c.verify_scheme = 0;
     c.verify_sig.clear();
@@ -592,8 +649,9 @@ fn client_reset(c: ClientConnection&) {
     c.alpn_selected.clear();
     c.peer_closed_notify = false;
     c.error = Error {};
+    c.out_pos = 0;
+    c.out_sent = 0;
     c.rx = [0; 8192];
-    c.tx = [0; 8192];
 }
 
 /// A buffer inside the connection for a transport to receive into: read the peer's bytes straight into it, then call
@@ -609,8 +667,10 @@ fn recv_done(c: ClientConnection&, n: i64) -> Error {
 
 /// Appends the bytes waiting to be sent to the peer onto `out` and clears them.
 fn write_tls(c: ClientConnection&, out: u8[>..]&) {
-    out.append(c.outbuf);
+    out.append(c.outbuf[c.out_pos + c.out_sent..c.outbuf.len]);
     c.outbuf.clear();
+    c.out_pos = 0;
+    c.out_sent = 0;
 }
 
 /// True while the handshake is still in progress.
@@ -638,35 +698,44 @@ fn write_plaintext(c: ClientConnection&, data: const u8[:]) -> Error {
 
 /// Moves the application data received so far onto `out`.
 fn read_plaintext(c: ClientConnection&, out: u8[>..]&) {
+    if is_handshaking(c) { return; }
     out.append(c.app_in);
     c.app_in.clear();
 }
 
-/// A buffer inside the connection to send from: call send_prepare, then send the first `n` bytes of send_buffer. It is
-/// the sending twin of recv_buffer, for a transport that cannot keep a growing buffer across a wait.
-fn send_buffer(c: ClientConnection&) -> u8[:] { return c.tx[..]; }
+/// A window onto the bytes waiting for the peer: call send_prepare, then send the first `n` bytes of send_buffer. It
+/// is the sending twin of recv_buffer, for a transport that cannot keep a growing buffer across a wait. The window
+/// points into the connection's outgoing queue, so nothing is copied and no second buffer is held.
+fn send_buffer(c: ClientConnection&) -> u8[:] { return c.outbuf[c.out_pos..c.out_pos + c.out_sent]; }
 
-/// Moves up to 8192 of the bytes waiting for the peer (what write_tls would return) into send_buffer and returns how
-/// many. 0 when nothing waits. Send all of them before the next call.
+/// Offers up to 8192 of the bytes waiting for the peer (what write_tls would return) in send_buffer and returns how
+/// many. 0 when nothing waits. Send all of them before the next call, and queue nothing with write_plaintext while
+/// they are in flight.
 fn send_prepare(c: ClientConnection&) -> i64 {
-    let n = min(c.tx.len, c.outbuf.len);
-    for i in n { c.tx[i] = c.outbuf[i]; }
-    if n >= c.outbuf.len {
+    c.out_pos += c.out_sent;
+    c.out_sent = 0;
+    if c.out_pos >= c.outbuf.len {
         c.outbuf.clear();
-    } else if n > 0 {
-        var rest: u8[>..] = [];
-        rest.append(c.outbuf[n..c.outbuf.len]);
-        c.outbuf = copy(rest);
+        c.out_pos = 0;
+        return 0;
     }
-    return n;
+    if c.out_pos >= 65536 {
+        var rest: u8[>..] = [];
+        rest.append(c.outbuf[c.out_pos..c.outbuf.len]);
+        c.outbuf = copy(rest);
+        c.out_pos = 0;
+    }
+    c.out_sent = min(8192, c.outbuf.len - c.out_pos);
+    return c.out_sent;
 }
 
 /// The number of application bytes received and not yet read.
-fn plaintext_available(c: const ClientConnection&) -> i64 { return c.app_in.len; }
+fn plaintext_available(c: const ClientConnection&) -> i64 { return if is_handshaking(c) { 0 } else { c.app_in.len }; }
 
 /// Copies received application data into `out`, up to its length, and returns how many bytes were copied; the rest
 /// stays queued. The copying alternative to read_plaintext.
 fn read_plaintext_into(c: ClientConnection&, out: u8[:]) -> i64 {
+    if is_handshaking(c) { return 0; }
     let n = min(out.len, c.app_in.len);
     for i in n { out[i] = c.app_in[i]; }
     if n >= c.app_in.len {
@@ -693,5 +762,5 @@ fn cipher_suite(c: const ClientConnection&) -> i64 { return c.suite; }
 /// The ALPN protocol the server selected, empty if none.
 fn alpn_protocol(c: const ClientConnection&) -> const u8[:] { return c.alpn_selected[..]; }
 
-/// The server's certificate chain as the peer sent it: each certificate is a 3-byte big-endian length then its DER.
-fn peer_certificates(c: const ClientConnection&) -> const u8[:] { return c.peer_certs[..]; }
+/// The server's certificate chain as the peer sent it, when Config.keep_peer_certificates was set (empty otherwise): each certificate is a 3-byte big-endian length then its DER.
+fn peer_certificates(c: const ClientConnection&) -> const u8[:] { return c.kept_certs[..]; }
