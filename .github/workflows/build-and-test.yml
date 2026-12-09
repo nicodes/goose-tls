@@ -25,7 +25,7 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04-arm'
         with:
           path: .artifacts/goose-build
-          key: goose-v2026.4-stdlib-${{ matrix.runner }}
+          key: goose-v2026.6-stdlib-${{ matrix.runner }}
       - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92
         with:
           version: "2026.11.7"

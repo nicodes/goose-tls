@@ -279,16 +279,15 @@
       "linux-aarch64/clang": 1
     },
     "unexplained": {
-      "darwin-arm64/clang": 2,
-      "darwin-arm64/gcc": 2,
-      "darwin-x86_64/clang": 10,
-      "darwin-x86_64/gcc": 10,
-      "linux-aarch64/clang": 2,
-      "linux-aarch64/gcc": 1,
-      "linux-x86_64/clang": 10,
-      "linux-x86_64/gcc": 2,
+      "darwin-arm64/clang": 1,
+      "darwin-arm64/gcc": 1,
+      "darwin-x86_64/clang": 1,
+      "darwin-x86_64/gcc": 1,
+      "linux-aarch64/clang": 1,
+      "linux-x86_64/clang": 1,
+      "linux-x86_64/gcc": 1,
       "windows-amd64/cl": 1,
-      "windows-amd64/clang": 2,
+      "windows-amd64/clang": 1,
       "windows-amd64/gcc": 1
     },
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: Buffers input by the public counts st.n, i and m.len: `cmpq $16, %r13 ; jl`, `testq %rdi,%rdi ; jle` (st.n > 0), `cmpq $16, %rdi ; jae` (st.n against the block size), `cmpq $15, %rdi ; jg`; arm64 clang adds one csel of min on the same counters; cl and gcc use the same comparisons with fewer unrolled copies."
