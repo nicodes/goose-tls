@@ -208,5 +208,6 @@ fn main() {
         if dt < best { best = dt; }
         n++;
     }
-    print("hs_replay ", n * 1000000000.0 / total, " hs/s  min ", best / 1000, " us\n");
+    print("hs_replay ", n * 1000000000.0 / total, " hs/s\n");
+    print("hs_replay_best ", 1000000000.0 / best, " hs/s\n");
 }
