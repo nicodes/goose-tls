@@ -16,25 +16,24 @@ let L_LE: u8[32] = [0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 
 let B_ENC: u8[32] = [0x58, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66,
                      0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66];
 
-fn norm(f: Fe) -> Fe { return x25519::carry(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9]); }
-fn fadd(a: Fe, b: Fe) -> Fe { return norm(x25519::add(a, b)); }
-fn fsub(a: Fe, b: Fe) -> Fe { return norm(x25519::sub(a, b)); }
+fn fadd(a: Fe, b: Fe) -> Fe { return x25519::add(a, b); }
+fn fsub(a: Fe, b: Fe) -> Fe { return x25519::sub(a, b); }
 fn fmul(a: Fe, b: Fe) -> Fe { return x25519::mul(a, b); }
 
 fn small(v: u64) -> Fe {
-    var f: Fe = [0; 10];
+    var f: Fe = [0; 5];
     f[0] = v;
     return f;
 }
 
 fn fequal(a: Fe, b: Fe) -> bool { return x25519::to_bytes(a) == x25519::to_bytes(b); }
 
-// d = -121665 / 121666, 2d, sqrt(-1) and the base point (x, y) in the ten-limb radix 2^25.5 form (checked in the tests).
-let CURVE_D:  Fe = [56195235, 13857412, 51736253, 6949390, 114729, 24766616, 60832955, 30306712, 48412415, 21499315];
-let CURVE_D2: Fe = [45281625, 27714825, 36363642, 13898781, 229458, 15978800, 54557047, 27058993, 29715967, 9444199];
-let SQRT_M1:  Fe = [34513072, 25610706, 9377949, 3500415, 12389472, 33281959, 41962654, 31548777, 326685, 11406482];
-let BASE_X:   Fe = [52811034, 25909283, 16144682, 17082669, 27570973, 30858332, 40966398, 8378388, 20764389, 8758491];
-let BASE_Y:   Fe = [40265304, 26843545, 13421772, 20132659, 26843545, 6710886, 53687091, 13421772, 40265318, 26843545];
+// d = -121665 / 121666, 2d, sqrt(-1) and the base point (x, y) in the five-limb radix 2^51 form (checked in the tests).
+let CURVE_D:  Fe = [929955233495203, 466365720129213, 1662059464998953, 2033849074728123, 1442794654840575];
+let CURVE_D2: Fe = [1859910466990425, 932731440258426, 1072319116312658, 1815898335770999, 633789495995903];
+let SQRT_M1:  Fe = [1718705420411056, 234908883556509, 2233514472574048, 2117202627021982, 765476049583133];
+let BASE_X:   Fe = [1738742601995546, 1146398526822698, 2070867633025821, 562264141797630, 587772402128613];
+let BASE_Y:   Fe = [1801439850948184, 1351079888211148, 450359962737049, 900719925474099, 1801439850948198];
 
 fn curve_d() -> Fe { return CURVE_D; }
 
@@ -200,7 +199,7 @@ fn pdouble(p: Point) -> Point {
     let b = x25519::sq(p.y);
     let zz = x25519::sq(p.z);
     let c = fadd(zz, zz);
-    let xy = x25519::add(p.x, p.y);          // below 2^27 a limb, which the squaring accepts
+    let xy = x25519::add(p.x, p.y);
     let e = fsub(fsub(x25519::sq(xy), a), b);
     let g = fsub(b, a);
     let f = fsub(g, c);
