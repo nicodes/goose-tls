@@ -114,6 +114,7 @@ root struct ClientConnection {
     error:              Error         = Error {},
     out_pos:            i64           = 0,
     out_sent:           i64           = 0,
+    tx:                 u8[4096]      = [0; 4096],
     rx:                 u8[8192]      = [0; 8192],
 }
 
@@ -704,11 +705,12 @@ fn read_plaintext(c: ClientConnection&, out: u8[>..]&) {
 }
 
 /// A window onto the bytes waiting for the peer: call send_prepare, then send the first `n` bytes of send_buffer. It
-/// is the sending twin of recv_buffer, for a transport that cannot keep a growing buffer across a wait. The window
-/// points into the connection's outgoing queue, so nothing is copied and no second buffer is held.
-fn send_buffer(c: ClientConnection&) -> u8[:] { return c.outbuf[c.out_pos..c.out_pos + c.out_sent]; }
+/// is the sending twin of recv_buffer, for a transport that cannot keep a growing buffer across a wait. The window is
+/// a small inline buffer of its own, so that a coroutine can hold it while the queue
+/// is compacted by the next send_prepare.
+fn send_buffer(c: ClientConnection&) -> u8[:] { return c.tx[0..c.out_sent]; }
 
-/// Offers up to 8192 of the bytes waiting for the peer (what write_tls would return) in send_buffer and returns how
+/// Copies up to 4096 of the bytes waiting for the peer (what write_tls would return) in send_buffer and returns how
 /// many. 0 when nothing waits. Send all of them before the next call, and queue nothing with write_plaintext while
 /// they are in flight.
 fn send_prepare(c: ClientConnection&) -> i64 {
@@ -725,8 +727,10 @@ fn send_prepare(c: ClientConnection&) -> i64 {
         c.outbuf = copy(rest);
         c.out_pos = 0;
     }
-    c.out_sent = min(8192, c.outbuf.len - c.out_pos);
-    return c.out_sent;
+    let n = min(c.tx.len, c.outbuf.len - c.out_pos);
+    for i in n { c.tx[i] = c.outbuf[c.out_pos + i]; }
+    c.out_sent = n;
+    return n;
 }
 
 /// The number of application bytes received and not yet read.
