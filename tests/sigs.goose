@@ -33,6 +33,72 @@ fn der_sig(r: const u8[:], s: const u8[:]) -> u8[>..] {
     return out;
 }
 
+// Ed25519 signing (RFC 8032), for the tests only; it reuses the verifier's slower generic scalar multiplication.
+fn ed_sign(seed: const u8[:], msg: const u8[:], pub: u8[32]&) -> u8[64] {
+    let h = sha512::hash512(seed);
+    var a: u8[32] = [0; 32];
+    for i in 32 { a[i] = h[i]; }
+    a[0] &= 248;
+    a[31] &= 127;
+    a[31] |= 64;
+    let d2 = ed25519::CURVE_D2;
+    var ok = true;
+    let base = ed25519::decompress(ed25519::B_ENC[..], ok);
+    pub = ed25519::encode(ed25519::scalar_mul(a, base, d2));
+    var st = sha512::init(64);
+    sha512::update(st, h[32..64]);
+    sha512::update(st, msg);
+    let r = ed25519::reduce_l(sha512::finish(st)[0..64]);
+    let big_r = ed25519::encode(ed25519::scalar_mul(r, base, d2));
+    var st2 = sha512::init(64);
+    sha512::update(st2, big_r);
+    sha512::update(st2, pub);
+    sha512::update(st2, msg);
+    let k = ed25519::reduce_l(sha512::finish(st2)[0..64]);
+    var prod: u64[65] = [0; 65];
+    for i in 32 { for j in 32 { prod[i + j] += (k[i] as u64) * (a[j] as u64); } }
+    for i in 32 { prod[i] += r[i]; }
+    var bytes: u8[64] = [0; 64];
+    var carry: u64    = 0;
+    for i in 64 {
+        let v = prod[i] + carry;
+        bytes[i] = (v & 255) as! u8;
+        carry = v >> 8;
+    }
+    let s_scalar = ed25519::reduce_l(bytes);
+    var sig: u8[64] = [0; 64];
+    for i in 32 { sig[i] = big_r[i]; sig[32 + i] = s_scalar[i]; }
+    return sig;
+}
+
+// Fresh keys and messages: signatures made with the slow generic multiplication must verify with the windowed
+// double-scalar verifier, and a single flipped bit anywhere in the signature, key or message must not.
+fn ed25519_random() {
+    var rng: u64 = 0x2545f4914f6cdd1d;
+    var ok = 0;
+    for round in 12 {
+        var seed: u8[32] = [0; 32];
+        for i in 32 { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; seed[i] = (rng >> 20) as! u8; }
+        var msg: u8[>..] = [];
+        for i in round * 13 { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; msg.push((rng >> 33) as! u8); }
+        var pub: u8[32] = [0; 32];
+        let sig = ed_sign(seed, msg, pub);
+        if ed25519::verify(pub, msg, sig) { ok++; } else { check("random Ed25519 signature verifies", false); }
+        var bad: u8[>..] = [];
+        bad.append(sig);
+        bad[((rng >> 5) % 64) as! i64] ^= (1 << ((rng >> 11) % 8)) as! u8;
+        check("flipped signature bit fails", !ed25519::verify(pub, msg, bad));
+        var bad_pub = pub;
+        bad_pub[((rng >> 7) % 32) as! i64] ^= (1 << ((rng >> 13) % 8)) as! u8;
+        check("flipped key bit fails", !ed25519::verify(bad_pub, msg, sig));
+        var bad_msg: u8[>..] = [];
+        bad_msg.append(msg);
+        bad_msg.push(0);
+        check("longer message fails", !ed25519::verify(pub, bad_msg, sig));
+    }
+    check("all random signatures verified", ok == 12);
+}
+
 fn main() {
     // RFC 6979 A.2.5, P-256 with SHA-256, message "sample".
     var q: u8[>..] = [];
@@ -72,6 +138,7 @@ fn main() {
     bad1.append(sig1);
     bad1[3] ^= 1;
     check("Ed25519 damaged R fails", !ed25519::verify(pk1, "", bad1));
+    ed25519_random();
     print(if failures == 0 { "sigs: ok" } else { "sigs: FAILED" }, "\n");
     if failures > 0 { exit(1); }
 }

@@ -22,7 +22,7 @@ let GY384_BE: u8[48] = [0x36, 0x17, 0xde, 0x4a, 0x96, 0x26, 0x2c, 0x6f, 0x5d, 0x
 struct Point { x: Fp, y: Fp, z: Fp }
 
 // A field or order context with the Montgomery constants for its modulus; nl is the limb count (8 or 12).
-struct Field { c: mont::Ctx, one: Fp, nl: i64 }
+struct Field { c: mont::Ctx, one: Fp, nl: i64, is_p256: bool }
 
 // The big-endian bytes of a 256-bit or 384-bit constant stored in a 48-byte array, as nl limbs.
 fn load(b: const u8[:], nl: i64) -> Fp {
@@ -33,9 +33,15 @@ fn load(b: const u8[:], nl: i64) -> Fp {
 }
 
 fn fmul(f: const Field&, a: Fp, b: Fp) -> Fp {
-    var out: Fp      = [0; 12];
-    var t:   u64[14] = [0; 14];
-    mont::mul(f.c, out, a, b, t);
+    var out: Fp = [0; 12];
+    if f.nl == 8 && f.is_p256 {
+        mont::mul8_p256(out, a, b);
+    } else if f.nl == 8 {
+        mont::mul8(f.c, out, a, b);
+    } else {
+        var t: u64[14] = [0; 14];
+        mont::mul(f.c, out, a, b, t);
+    }
     return out;
 }
 
@@ -54,7 +60,7 @@ fn from_mont(f: const Field&, a: Fp) -> Fp {
 fn field(modulus: const u8[:], nl: i64) -> Field {
     let m = load(modulus, nl);
     let c = mont::init(m[0..nl]);
-    var f = Field { c: c, one: [0; 12], nl: nl };
+    var f = Field { c: c, one: [0; 12], nl: nl, is_p256: modulus == P256_BE[..] };
     var one: Fp = [0; 12];
     one[0] = 1;
     f.one = to_mont(f, one);
@@ -163,21 +169,141 @@ fn add(f: const Field&, p: Point, q: Point) -> Point {
     return Point { x: x3, y: y3, z: z3 };
 }
 
-fn bit_of(k: Fp, i: i64) -> bool { return ((k[i >> 5] >> (i & 31)) & 1) == 1; }
+// Width-5 signed digits of a scalar of nl 32-bit limbs: every digit is zero or odd with |d| <= 15. Public values only.
+fn wnaf5(k: Fp, nl: i64, out: i64[400]&) {
+    var n: u64[13] = [0; 13];
+    for i in nl { n[i] = k[i]; }
+    for pos in 400 {
+        out[pos] = 0;
+        if (n[0] & 1) == 1 {
+            var d = (n[0] & 31) as i64;
+            if d >= 16 { d -= 32; }
+            out[pos] = d;
+            if d > 0 {
+                n[0] -= d as u64;
+            } else {
+                n[0] += (-d) as u64;
+                var j = 0;
+                while j < nl && (n[j] >> 32) != 0 {
+                    n[j] &= 0xffffffff;
+                    n[j + 1] += 1;
+                    j++;
+                }
+            }
+        }
+        for j in 12 { n[j] = (n[j] >> 1) | ((n[j + 1] & 1) << 31); }
+        n[12] >>= 1;
+    }
+}
 
-// u1*G + u2*Q by Shamir's trick.
+fn negate(f: const Field&, p: Point) -> Point {
+    return Point { x: p.x, y: fsub(f, [0; 12], p.y), z: p.z };
+}
+
+// The odd multiples 1P, 3P, ..., 15P.
+fn odd_multiples(f: const Field&, p: Point) -> Point[8] {
+    let p2 = double(f, p);
+    var table: Point[8] = [p; 8];
+    for i in 1..8 { table[i] = add(f, table[i - 1], p2); }
+    return table;
+}
+
+// u1*G + u2*Q with width-5 signed digits for both scalars.
 fn double_mul(f: const Field&, bits: i64, u1: Fp, g: Point, u2: Fp, q: Point) -> Point {
-    let gq = add(f, g, q);
+    let nl = bits / 32;
+    var d1: i64[400] = [0; 400];
+    var d2: i64[400] = [0; 400];
+    wnaf5(u1, nl, d1);
+    wnaf5(u2, nl, d2);
+    let tg = odd_multiples(f, g);
+    let tq = odd_multiples(f, q);
+    var top: i64 = 399;
+    while top >= 0 && d1[top] == 0 && d2[top] == 0 { top--; }
     var acc = infinity(f);
-    var i: i64 = bits - 1;
+    var i = top;
     while i >= 0 {
         acc = double(f, acc);
-        let a = bit_of(u1, i);
-        let b = bit_of(u2, i);
-        if a && b { acc = add(f, acc, gq); } else if a { acc = add(f, acc, g); } else if b { acc = add(f, acc, q); }
+        let a = d1[i];
+        if a > 0 { acc = add(f, acc, tg[((a - 1) / 2) as! i64]); }
+        else if a < 0 { acc = add(f, acc, negate(f, tg[((-a - 1) / 2) as! i64])); }
+        let b = d2[i];
+        if b > 0 { acc = add(f, acc, tq[((b - 1) / 2) as! i64]); }
+        else if b < 0 { acc = add(f, acc, negate(f, tq[((-b - 1) / 2) as! i64])); }
         i--;
     }
     return acc;
+}
+
+// x / 2 mod n for x < n (n odd), in nl 32-bit limbs.
+fn half_mod(x: u64[13]&, n: Fp, nl: i64) {
+    if (x[0] & 1) == 1 {
+        var carry: u64 = 0;
+        for i in nl {
+            let v = x[i] + n[i] + carry;
+            x[i] = v & 0xffffffff;
+            carry = v >> 32;
+        }
+        x[nl] = carry;
+    }
+    for i in nl { x[i] = (x[i] >> 1) | ((x[i + 1] & 1) << 31); }
+    x[nl] = 0;
+}
+
+fn big_ge(a: u64[13]&, b: u64[13]&, nl: i64) -> bool {
+    var i = nl - 1;
+    while i >= 0 {
+        if a[i] != b[i] { return a[i] > b[i]; }
+        i--;
+    }
+    return true;
+}
+
+fn big_sub(a: u64[13]&, b: u64[13]&, nl: i64) {
+    var borrow: u64 = 0;
+    for i in nl {
+        let d = a[i] - b[i] - borrow;
+        borrow = (d >> 32) & 1;
+        a[i] = d & 0xffffffff;
+    }
+}
+
+fn big_is_one(a: u64[13]&, nl: i64) -> bool {
+    if a[0] != 1 { return false; }
+    for i in 1..nl { if a[i] != 0 { return false; } }
+    return true;
+}
+
+// a^-1 mod n by the binary extended Euclidean algorithm (HAC 14.61). Public values only (it branches on them), n an
+// odd prime and 0 < a < n.
+fn inv_mod(a: Fp, n: Fp, nl: i64) -> Fp {
+    var u:  u64[13] = [0; 13];
+    var v:  u64[13] = [0; 13];
+    var x1: u64[13] = [0; 13];
+    var x2: u64[13] = [0; 13];
+    var nn: u64[13] = [0; 13];
+    for i in nl { u[i] = a[i]; v[i] = n[i]; nn[i] = n[i]; }
+    x1[0] = 1;
+    while !big_is_one(u, nl) && !big_is_one(v, nl) {
+        while (u[0] & 1) == 0 {
+            for i in nl { u[i] = (u[i] >> 1) | ((u[i + 1] & 1) << 31); }
+            half_mod(x1, n, nl);
+        }
+        while (v[0] & 1) == 0 {
+            for i in nl { v[i] = (v[i] >> 1) | ((v[i + 1] & 1) << 31); }
+            half_mod(x2, n, nl);
+        }
+        if big_ge(u, v, nl) {
+            big_sub(u, v, nl);
+            if big_ge(x1, x2, nl) { big_sub(x1, x2, nl); } else { big_sub(x1, x2, nl); var c: u64 = 0; for i in nl { let w = x1[i] + nn[i] + c; x1[i] = w & 0xffffffff; c = w >> 32; } }
+        } else {
+            big_sub(v, u, nl);
+            if big_ge(x2, x1, nl) { big_sub(x2, x1, nl); } else { big_sub(x2, x1, nl); var c: u64 = 0; for i in nl { let w = x2[i] + nn[i] + c; x2[i] = w & 0xffffffff; c = w >> 32; } }
+        }
+    }
+    var out: Fp = [0; 12];
+    let r = if big_is_one(u, nl) { x1 } else { x2 };
+    for i in nl { out[i] = r[i]; }
+    return out;
 }
 
 /// Verifies an ECDSA signature (DER-encoded) on the curve P-256 (`bits` 256) or P-384 (`bits` 384) over `digest`, the
@@ -239,14 +365,21 @@ fn verify(bits: i64, point: const u8[:], digest: const u8[:], sig_der: const u8[
     for i in take { eb[48 - take + i] = digest[i]; }      // a short digest is the integer itself, right-aligned
     var e = load(eb, nl);
     if ge(e, n, nl) { mont::sub_in(e[0..nl], n[0..nl]); }
-    let w = finv(fo, to_mont(fo, s), n_be);
+    let w = to_mont(fo, inv_mod(s, n, nl));
     let u1 = from_mont(fo, fmul(fo, to_mont(fo, e), w));
     let u2 = from_mont(fo, fmul(fo, to_mont(fo, r), w));
     let res = double_mul(fp, bits, u1, g, u2, q);
     if is_zero(res.z) { return false; }
-    let zinv = finv(fp, res.z, p_be);
-    let zinv2 = fmul(fp, zinv, zinv);
-    var x = from_mont(fp, fmul(fp, res.x, zinv2));
-    if ge(x, n, nl) { mont::sub_in(x[0..nl], n[0..nl]); }
-    return x == r;
+    // x(R) mod n == r, with x = X / Z^2: compare X against r * Z^2 (and against (r + n) * Z^2 while that is below p).
+    let z2 = fmul(fp, res.z, res.z);
+    if fmul(fp, to_mont(fp, r), z2) == res.x { return true; }
+    var rn:    Fp  = [0; 12];
+    var carry: u64 = 0;
+    for i in nl {
+        let v = r[i] + n[i] + carry;
+        rn[i] = v & 0xffffffff;
+        carry = v >> 32;
+    }
+    if carry == 0 && !ge(rn, p, nl) { return fmul(fp, to_mont(fp, rn), z2) == res.x; }
+    return false;
 }

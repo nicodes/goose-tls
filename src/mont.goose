@@ -155,3 +155,65 @@ fn pow_small(c: const Ctx&, s: const u64[:], e: u64) -> u64[>..] {
     mul(c, y, x, one, t);
     return y;
 }
+
+// out = a * b / R mod n for an 8-limb (256-bit) modulus, the same CIOS with constant bounds so the compiler unrolls it.
+fn mul8(c: const Ctx&, out: u64[:], a: const u64[:], b: const u64[:]) {
+    var t: u64[10] = [0; 10];
+    for i in 8 {
+        var carry: u64 = 0;
+        let bi = b[i];
+        for j in 8 {
+            let v = t[j] + a[j] * bi + carry;
+            t[j] = v & 0xffffffff;
+            carry = v >> 32;
+        }
+        var v = t[8] + carry;
+        t[8] = v & 0xffffffff;
+        t[9] = v >> 32;
+        let m = (t[0] * c.n0inv) & 0xffffffff;
+        v = t[0] + m * c.n[0];
+        carry = v >> 32;
+        for j in 1..8 {
+            v = t[j] + m * c.n[j] + carry;
+            t[j - 1] = v & 0xffffffff;
+            carry = v >> 32;
+        }
+        v = t[8] + carry;
+        t[7] = v & 0xffffffff;
+        t[8] = t[9] + (v >> 32);
+    }
+    for j in 8 { out[j] = t[j]; }
+    if t[8] != 0 || geq(out[0..8], c.n[0..8]) { sub_in(out[0..8], c.n[0..8]); }
+}
+
+let P256_LIMBS: u64[8] = [0xffffffff, 0xffffffff, 0xffffffff, 0, 0, 0, 1, 0xffffffff];
+
+// mul8 for the P-256 field prime: -p^-1 mod 2^32 is 1 and the limbs of p are constants, so the reduction needs no
+// multiplications the compiler cannot turn into shifts.
+fn mul8_p256(out: u64[:], a: const u64[:], b: const u64[:]) {
+    var t: u64[10] = [0; 10];
+    for i in 8 {
+        var carry: u64 = 0;
+        let bi = b[i];
+        for j in 8 {
+            let v = t[j] + a[j] * bi + carry;
+            t[j] = v & 0xffffffff;
+            carry = v >> 32;
+        }
+        var v = t[8] + carry;
+        t[8] = v & 0xffffffff;
+        t[9] = v >> 32;
+        let m = t[0];
+        carry = (t[0] + m * 0xffffffff) >> 32;
+        for j in 1..8 {
+            v = t[j] + m * P256_LIMBS[j] + carry;
+            t[j - 1] = v & 0xffffffff;
+            carry = v >> 32;
+        }
+        v = t[8] + carry;
+        t[7] = v & 0xffffffff;
+        t[8] = t[9] + (v >> 32);
+    }
+    for j in 8 { out[j] = t[j]; }
+    if t[8] != 0 || geq(out[0..8], P256_LIMBS[0..8]) { sub_in(out[0..8], P256_LIMBS[0..8]); }
+}
