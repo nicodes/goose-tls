@@ -150,8 +150,9 @@ fn main() {
         return;
     }
     if a[1] == "mem" {
-        let start = rss_pages();
+        // The first connection warms the process (static tables, allocator arenas) and is not counted.
         open_one(c0, flight, root);
+        let start = rss_pages();
         open_one(c1, flight, root);
         open_one(c2, flight, root);
         open_one(c3, flight, root);
@@ -183,7 +184,7 @@ fn main() {
         open_one(c29, flight, root);
         open_one(c30, flight, root);
         open_one(c31, flight, root);
-        print("mem_per_connection ", (rss_pages() - start) * 4096.0 / 32, " bytes (32 connections)\n");
+        print("mem_per_connection ", (rss_pages() - start) * 4096.0 / 31, " bytes (31 connections after a warm-up one)\n");
         return;
     }
     let verify = a.len < 5 || a[4] != "skip";

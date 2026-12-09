@@ -471,6 +471,7 @@ fn failures_test() {
         vcfg.insecure_skip_certificate_verification = false;
         vcfg.bundled_roots = false;
         vcfg.now = leaf.not_before + 5000;
+        vcfg.keep_peer_certificates = variant == 0;
         check("init", tls::ok(tls::client_init(cv, vcfg, if variant == 2 { "other.example" } else { "test.example" }, rnd)));
         if variant != 3 { tls::client_add_trust_anchor(cv, root); }
         var first: u8[>..] = [];
@@ -478,6 +479,19 @@ fn failures_test() {
         server_flight(sv, first, 0x1303, false);
         if variant == 0 {
             check("a verified handshake completes", tls::ok(tls::read_tls(cv, sv.out)) && !tls::is_handshaking(cv));
+            check("the certificate chain is kept on request", tls::peer_certificates(cv).len > 3 && tls::plaintext_available(cv) == 0);
+            // And released by default: the same handshake without the option keeps nothing.
+            var sd = Server { .. };
+            sd.verified = true;
+            var cd = tls::ClientConnection { .. };
+            vcfg.keep_peer_certificates = false;
+            check("init default", tls::ok(tls::client_init(cd, vcfg, "test.example", rnd)));
+            tls::client_add_trust_anchor(cd, root);
+            var again: u8[>..] = [];
+            tls::write_tls(cd, again);
+            server_flight(sd, again, 0x1303, false);
+            check("a default handshake completes", tls::ok(tls::read_tls(cd, sd.out)) && !tls::is_handshaking(cd));
+            check("the chain is not kept by default", tls::peer_certificates(cd).len == 0);
         } else if variant == 1 {
             expect_failure("a damaged CertificateVerify is refused", cv, sv.out, tls::ErrorKind.BadSignature);
         } else {
