@@ -21,7 +21,7 @@
      "why": "Same field as X25519 with width-5 wNAF and Shamir's trick. dalek verifies with a vartime multi-scalar multiplication over precomputed Straus tables and AVX2; verification handles only public data, so a larger table is allowed but is not done yet."},
     {"label": "ECDSA P-256 verify", "unit": "ops/s", "ours": "ecdsa_p256_verify",
      "refs": {"RustCrypto crates": "rc_p256_verify", "OpenSSL": "openssl_p256_verify"},
-     "why": "Four 64-bit limbs on wide multiplies, wNAF width 5 for both scalars. OpenSSL has a P-256 assembly with a precomputed base-point comb and a specialised reduction; ours recomputes the small tables and uses a generic Montgomery step."},
+     "why": "Four 64-bit limbs on wide multiplies, wNAF width 5 for both scalars. OpenSSL has a P-256 assembly with a precomputed base-point comb and a specialised reduction; ours recomputes the small tables per verification (a public-data comb for the base point is not done yet); its reduction already uses the special form of p. It is ahead of the RustCrypto p256 crate."},
     {"label": "RSA-2048 PSS verify", "unit": "ops/s", "ours": "rsa2048_pss_verify",
      "refs": {"OpenSSL": "openssl_rsa2048_verify"},
      "why": "27-bit limbs with Comba multiplication, specialised for e = 65537. OpenSSL uses 64-bit limbs and assembly."},
