@@ -206,12 +206,12 @@
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
-  "chacha_qr4": {
+  "chacha_le32": {
     "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
-  "chacha_le32": {
+  "chacha_qr4": {
     "cmov": 0,
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
@@ -307,6 +307,11 @@
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
+  "x25519_finish": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "No branch or conditional move depends on data in this function: its only branches are bounds-check aborts and the audit holds it to exactly zero. Evidence: the listings of CI run for this change on all five runners (clang and gcc on macOS and Linux, clang and cl on Windows) report 0 unexplained branches and 0 conditional moves for it; the body is multiplies, adds and shifts (`mulq`/`mul`, `adc`/`adcs`)."
+  },
   "x25519_from_bytes": {
     "cmov": 0,
     "unexplained": 0,
@@ -331,6 +336,11 @@
     "unexplained": 0,
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: arm64 clang: `mov w8, #32 ; subs x8, x8, x1 ; csel x11, xzr, x8, lo` computes max(0, 32 - offset) for the out-of-range message of the bounds-check failure (feeds only gs_idxfail); the offset is a constant 0, 8, 16 or 24."
   },
+  "x25519_mac": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "No branch or conditional move depends on data in this function: its only branches are bounds-check aborts and the audit holds it to exactly zero. Evidence: the listings of CI run for this change on all five runners (clang and gcc on macOS and Linux, clang and cl on Windows) report 0 unexplained branches and 0 conditional moves for it; the body is multiplies, adds and shifts (`mulq`/`mul`, `adc`/`adcs`)."
+  },
   "x25519_mul": {
     "cmov": 0,
     "unexplained": 0,
@@ -347,6 +357,11 @@
       "windows-amd64/cl": 2
     },
     "why": "Every branch and select here tests a public count, index or CPU flag; no secret name appears in a condition or index in this source file (the secret-code lint enforces that). The audit holds each target and compiler to exactly the counts below (zero where not listed), so a new branch fails CI. Evidence: windows-amd64/cl: `cmp rcx, rax ; ja` and `cmp rax, rdx ; jb` compare the addresses of the local array k with the scalar slice's data pointer, a memcpy overlap check on pointers, not on contents."
+  },
+  "x25519_shr51": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "No branch or conditional move depends on data in this function: its only branches are bounds-check aborts and the audit holds it to exactly zero. Evidence: the listings of CI run for this change on all five runners (clang and gcc on macOS and Linux, clang and cl on Windows) report 0 unexplained branches and 0 conditional moves for it; the body is multiplies, adds and shifts (`mulq`/`mul`, `adc`/`adcs`)."
   },
   "x25519_sq": {
     "cmov": 0,
