@@ -97,14 +97,32 @@ inline fn row(t: u64[6]&, x: F, y: u64) {
     t[5] += c;
 }
 
+// One Montgomery reduction step by the special form of p: with m the low word of t (-p^-1 is 1 mod 2^64), (t + m p) / 2^64
+// is t / 2^64 + m * (2^192 - 2^160 + 2^128 + 2^32), a few shifts and carries and no multiplication. t holds six words
+// and comes back shifted down by one.
+inline fn reduce_step(t: u64[6]&) {
+    let m = t[0];
+    let lo = m << 32;
+    let hi = m >> 32;
+    // u = t >> 64, plus m * 2^32 + m * 2^128 + m * 2^192 (limbs: lo, hi, m, m), minus m * 2^160 (limbs 2 and 3: lo, hi).
+    let a0, c0 = add_carry(t[1], lo, 0);
+    let a1, c1 = add_carry(t[2], hi, c0);
+    let a2, c2 = add_carry(t[3], m, c1);
+    let a3, c3 = add_carry(t[4], m, c2);
+    let a4, c4 = add_carry(t[5], 0, c3);
+    let b2, d2 = sub_borrow(a2, lo, 0);
+    let b3, d3 = sub_borrow(a3, hi, d2);
+    let b4, d4 = sub_borrow(a4, 0, d3);
+    t[0] = a0; t[1] = a1; t[2] = b2; t[3] = b3; t[4] = b4;
+    t[5] = c4 - d4;
+}
+
 // a * b / 2^256 mod p (Montgomery multiplication, word by word).
 fn mul(a: F, b: F) -> F {
     var t: u64[6] = [0; 6];
     for i in 4 {
         row(t, a, b[i]);
-        let m = t[0];
-        row(t, P, m);        // t[0] becomes zero: shift the words down by one
-        t[0] = t[1]; t[1] = t[2]; t[2] = t[3]; t[3] = t[4]; t[4] = t[5]; t[5] = 0;
+        reduce_step(t);
     }
     let r: F = [t[0], t[1], t[2], t[3]];
     if t[4] != 0 || geq_p(r) { return sub_p(r); }
