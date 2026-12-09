@@ -12,7 +12,7 @@
 <header><div class="wrap"><a class="brand" href="../">goose-tls</a><nav><a href="../">Home</a><a href="../start/">Quickstart</a><a href="../api/">API</a><a href="../contribute/">Contributing</a><a href="https://github.com/nicodes/goose-tls">GitHub</a></nav></div></header>
 <main class="wrap">
 <h1>Quickstart</h1>
-<p>Install Goose 2026.4 (or use <code>mise use github:aardappel/goose@2026.4</code>), then import the library at a git ref in your program's root file. Pin a commit or a tag instead of <code>main</code> for reproducible builds.</p>
+<p>Install Goose 2026.6 (or use <code>mise use github:aardappel/goose@2026.6</code>), then import the library at a git ref in your program's root file. Pin a commit or a tag instead of <code>main</code> for reproducible builds.</p>
 <h2>A client connection</h2>
 <p>goose-tls is sans-IO, like Rust's <code>rustls</code>: you move bytes between the connection and your transport, and the library never opens a socket. <code>ClientConnection</code> is a root struct, so declare it as a local or global <code>var</code>. <code>write_tls</code> returns the bytes to send; <code>read_tls</code> takes the bytes you received. After the handshake, <code>write_plaintext</code> queues application data and <code>read_plaintext</code> returns what the peer sent.</p>
 <pre><code>import tls from &quot;nicodes/goose-tls@main&quot;;

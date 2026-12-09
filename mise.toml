@@ -1,7 +1,7 @@
 min_version = "2026.11.7"
 
 [tools]
-"github:aardappel/goose" = "2026.4"
+"github:aardappel/goose" = "2026.6"
 python = "3.13.11"
 
 [settings]

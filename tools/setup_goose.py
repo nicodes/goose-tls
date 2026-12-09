@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-TAG = "v2026.4"
+TAG = "v2026.6"
 SOURCE = ROOT / ".artifacts" / "goose-src"
 BUILD = ROOT / ".artifacts" / "goose-build"
 
