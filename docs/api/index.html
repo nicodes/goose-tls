@@ -14,7 +14,7 @@
 <h1>API reference</h1>
 <p>Generated from the <code>///</code> comments in the source.</p>
 <h2><code>tls.goose</code></h2>
-<div class="api-item" id="tls-version"><code>fn version() -&gt; const u8[:] { return &quot;0.2.1&quot;; }</code><p>The library version. goose-tls stays v0 until its owner decides otherwise.</p></div>
+<div class="api-item" id="tls-version"><code>fn version() -&gt; const u8[:] { return &quot;0.2.2&quot;; }</code><p>The library version. goose-tls stays v0 until its owner decides otherwise.</p></div>
 <h2><code>src/aead.goose</code></h2>
 <div class="api-item" id="src-aead-ct_eq"><code>fn ct_eq(a: const u8[:], b: const u8[:]) -&gt; u64</code><p>Constant-time equality: 1 when a and b are equal, 0 otherwise.</p></div>
 <div class="api-item" id="src-aead-seal"><code>fn seal(key: const u8[:], nonce: const u8[:], aad: const u8[:], pt: const u8[:], ct: u8[:]) -&gt; u8[16]</code><p>AEAD_CHACHA20_POLY1305 encryption (RFC 8439): writes the ciphertext into ct and returns the 16-byte tag.</p></div>

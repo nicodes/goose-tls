@@ -108,7 +108,7 @@ def cc_wrapper(mode):
 
 def build_goose(env):
     ART.mkdir(parents=True, exist_ok=True)
-    for name in ("prims", "handshake"):
+    for name in ("prims", "handshake", "floor"):
         sh(["goose", "build", HERE / f"{name}.goose", "-o", ART / name], env=env)
 
 
@@ -243,9 +243,13 @@ def main():
         if "memory" in wanted:
             for kind in KINDS:
                 out = sh(pinned([ART / "handshake", "mem", PKI / f"{kind}_flight.bin", PKI / f"{kind}_root.der"], args.cpu)).stdout
-                for k, (v, u) in parse(out).items():
-                    samples.setdefault(f"goose_tls_{kind}_{k}", []).append(v)
-                    units[f"goose_tls_{kind}_{k}"] = "bytes"
+                got = parse(out)
+                floor = parse(sh(pinned([ART / "floor"], args.cpu)).stdout)["mem_floor_pages"][0]
+                heap = got["mem_heap_per_connection"][0]
+                inline = (got["mem_static_pages"][0] - floor) * 4096.0 / 31
+                for name, v in (("mem_heap_per_connection", heap), ("mem_inline_per_connection", inline), ("mem_per_connection", heap + inline)):
+                    samples.setdefault(f"goose_tls_{kind}_{name}", []).append(v)
+                    units[f"goose_tls_{kind}_{name}"] = "bytes"
                 if ref:
                     for which in ("awslc", "rustcrypto"):
                         out = sh(pinned([ref, "mem", which, kind], args.cpu), env=run_env()).stdout

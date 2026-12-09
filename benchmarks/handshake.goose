@@ -150,6 +150,10 @@ fn main() {
         return;
     }
     if a[1] == "mem" {
+        // Connections are zero-initialised globals: their inline buffers (receive and send windows, keys, the
+        // configuration) are touched before main, so the RSS before the first connection, minus the RSS of a program that
+        // links the library and holds one connection (benchmarks/floor.goose), divided by the other 31, is the inline cost of one.
+        print("mem_static_pages ", rss_pages(), " pages (all 32 connections, nothing opened)\n");
         // The first connection warms the process (static tables, allocator arenas) and is not counted.
         open_one(c0, flight, root);
         let start = rss_pages();
@@ -184,7 +188,7 @@ fn main() {
         open_one(c29, flight, root);
         open_one(c30, flight, root);
         open_one(c31, flight, root);
-        print("mem_per_connection ", (rss_pages() - start) * 4096.0 / 31, " bytes (31 connections after a warm-up one)\n");
+        print("mem_heap_per_connection ", (rss_pages() - start) * 4096.0 / 31, " bytes (31 connections after a warm-up one)\n");
         return;
     }
     let verify = a.len < 5 || a[4] != "skip";

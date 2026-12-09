@@ -143,7 +143,7 @@
         "rustls RustCrypto": "mem_rustcrypto_ed"
       },
       "lower_is_better": true,
-      "why": "The connection owns an 8 KiB receive buffer (no allocator in the library: a transport buffer cannot be borrowed across an Aukio wait), the bounded configuration and the keys; the handshake state is released at Finished. rustls measures heap only and takes bytes from the caller."
+      "why": "Heap plus the connection struct, measured as resident pages: about 13 KB of heap (page-granular growable fields, each touched field costs 4 KiB; the handshake state is released at Finished) and about 23 KB inline (the 8 KiB receive window, the 4 KiB send window, bounded name, ALPN and signature buffers, the configuration and the keys; zero-initialised globals are touched before main, so this is real resident memory). rustls measures heap only and the caller owns its buffers. v0.1.1 was about 61 KB by the same measure; the earlier '13 KB' figure counted the heap part only."
     }
   ]
 }
