@@ -15,6 +15,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -23,8 +24,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-ART = ROOT / ".artifacts" / "bench"
-PKI = ART / "pki"
+BASE = ROOT / ".artifacts" / "bench"
+ART = BASE
+PKI = BASE / "pki"
+# CPUID bits cleared for OpenSSL and aws-lc so they run their generic code, like the plain x86-64 baseline: PCLMULQDQ, SSSE3,
+# SSE4.1, SSE4.2, MOVBE, POPCNT, AES-NI, OSXSAVE, AVX, F16C, RDRAND (word 1) and BMI1, AVX2, BMI2, AVX-512, RDSEED, ADX, SHA (word 2).
+IA32CAP = "~0x7ad8020200000000:~0xe00f0128"
 KINDS = {"ed": "ed25519", "ec": "ecdsa_p256", "rsa": "rsa2048"}
 
 
@@ -56,18 +61,63 @@ def lock_versions():
     return versions
 
 
-def build_goose():
+def cc_wrapper(mode):
+    """A `cc` that adds the CPU flags of the build mode, put first on PATH for goose build and cargo, so both sides of every
+    comparison are compiled for the same CPU. `baseline` is the architecture's default instruction set (x86-64 with SSE2,
+    what a user's plain `goose build` or `cargo build` produces); `native` is -march=native on both sides. Returns the
+    environment to build with and the flags, for the results file."""
+    real = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+    if real is None:
+        sys.exit("no C compiler on PATH")
+    machine = platform.machine().lower()
+    if mode == "native":
+        flags = ["-march=native"] if machine in ("x86_64", "amd64") else ["-mcpu=native"]
+    elif machine in ("x86_64", "amd64"):
+        # GCC and Clang spell the baseline CPU x86-64 and have a generic tuning; Zig's clang spells it x86_64 and tunes for it.
+        for candidate in (["-march=x86-64", "-mtune=generic"], ["-march=x86_64"]):
+            probe = subprocess.run([real, *candidate, "-c", "-x", "c", "-", "-o", os.devnull], input="int x;", capture_output=True, text=True)
+            if probe.returncode == 0:
+                flags = candidate
+                break
+        else:
+            sys.exit("the C compiler accepts neither -march=x86-64 nor -march=x86_64")
+    else:
+        flags = []  # arm64 compilers default to the architecture baseline
+    bin_dir = BASE / "cc" / mode
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    script = bin_dir / "cc"
+    script.write_text("#!/bin/sh\nexec %s %s \"$@\"\n" % (shlex.quote(real), " ".join(flags)))
+    script.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "CC": str(script)}
+    # Baseline: the default Rust target (no target-cpu) and every RustCrypto crate that detects CPU features at run time is
+    # forced to its portable software path. The sha2 crate's `force-soft` is a Cargo feature (benchmarks/reference Cargo.toml).
+    soft = ["--cfg", "aes_force_soft", "--cfg", "polyval_force_soft", "--cfg", "chacha20_force_soft", "--cfg", "poly1305_force_soft",
+            "--cfg", 'curve25519_dalek_backend="serial"']
+    rustflags = ["-C", "target-cpu=native"] if mode == "native" else soft
+    env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(rustflags)
+    env.pop("RUSTFLAGS", None)
+    info = {"mode": mode, "goose_c_compiler": real, "goose_c_flags": flags + ["-O2"],
+            "rust_target_cpu": "native" if mode == "native" else "default (x86-64 baseline)" if machine in ("x86_64", "amd64") else "default",
+            "rustflags": " ".join(rustflags), "sha2": "Cargo feature force-soft",
+            "openssl_ia32cap": None if mode == "native" else IA32CAP,
+            "reference_c_flags": "aws-lc-sys is built by the cc crate with the same wrapper (" + " ".join(flags or ["no extra flags"]) + ")",
+            "runtime_dispatch": "OpenSSL and aws-lc choose AES-NI, SHA, PCLMULQDQ and AVX2/AVX-512 code at run time whatever the build flags; "
+                                "the runs mask those CPU features with OPENSSL_ia32cap, and a row that the mask does not change is marked as hardware-assisted"}
+    return env, info
+
+
+def build_goose(env):
     ART.mkdir(parents=True, exist_ok=True)
     for name in ("prims", "handshake"):
-        sh(["goose", "build", HERE / f"{name}.goose", "-o", ART / name])
+        sh(["goose", "build", HERE / f"{name}.goose", "-o", ART / name], env=env)
 
 
-def build_reference():
+def build_reference(env):
     if not shutil.which("cargo"):
         print("cargo is not installed: the rustls and RustCrypto reference rows are skipped", file=sys.stderr)
         return None
     sh(["cargo", "build", "--release", "--locked", "--manifest-path", HERE / "reference" / "tlsbench" / "Cargo.toml",
-        "--target-dir", ART / "reference"])
+        "--target-dir", ART / "reference"], env=env)
     return ART / "reference" / "release" / "tlsbench"
 
 
@@ -113,8 +163,21 @@ def openssl_speed():
     return jobs
 
 
+MODE = "baseline"
+
+
+def run_env():
+    """Environment of every reference run: where the PKI is, and in the baseline build the CPU features OpenSSL and aws-lc may use."""
+    env = {**os.environ, "PKI": str(BASE)}
+    if MODE == "baseline":
+        env["OPENSSL_ia32cap"] = IA32CAP
+    else:
+        env.pop("OPENSSL_ia32cap", None)
+    return env
+
+
 def run_openssl(name, args, unit, cpu):
-    out = subprocess.run(pinned(["openssl", "speed", "-seconds", "1", *args], cpu), capture_output=True, text=True).stdout
+    out = subprocess.run(pinned(["openssl", "speed", "-seconds", "1", *args], cpu), capture_output=True, text=True, env=run_env()).stdout
     lines = [l for l in out.splitlines() if l and not l.startswith(("version", "built", "options", "CPUINFO", "The 'numbers"))]
     last = lines[-1].split()
     if unit == "MB/s":
@@ -133,12 +196,18 @@ def main():
     ap.add_argument("--rounds", type=int, default=7)
     ap.add_argument("--no-reference", action="store_true")
     ap.add_argument("--label", default="")
+    ap.add_argument("--build", choices=("baseline", "native"), default="baseline",
+                    help="CPU flags for the Goose C and the Rust references: baseline (default, published) or native")
     ap.add_argument("benchmarks", nargs="*")
     args = ap.parse_args()
     wanted = args.benchmarks or ["prims", "handshake", "bulk", "memory"]
-    build_goose()
+    global ART, MODE
+    MODE = args.build
+    ART = BASE / args.build
+    env, build_info = cc_wrapper(args.build)
+    build_goose(env)
     make_pki()
-    ref = None if args.no_reference else build_reference()
+    ref = None if args.no_reference else build_reference(env)
     samples = {}   # metric -> list of values
     units = {}
 
@@ -152,7 +221,7 @@ def main():
         if "prims" in wanted:
             record(parse(sh(pinned([ART / "prims"], args.cpu)).stdout))
             if ref:
-                record(parse(sh(pinned([ref, "prims"], args.cpu), env={**os.environ, "PKI": str(ART)}).stdout))
+                record(parse(sh(pinned([ref, "prims"], args.cpu), env=run_env()).stdout))
         if "handshake" in wanted:
             for kind in KINDS:
                 out = sh(pinned([ART / "handshake", "replay", PKI / f"{kind}_flight.bin", PKI / f"{kind}_root.der"], args.cpu)).stdout
@@ -161,7 +230,7 @@ def main():
                     units[f"goose_tls_{kind}_{k}"] = u
                 if ref:
                     for which in ("awslc", "rustcrypto"):
-                        out = sh(pinned([ref, "hs", which, kind, "chacha"], args.cpu), env={**os.environ, "PKI": str(ART)}).stdout
+                        out = sh(pinned([ref, "hs", which, kind, "chacha"], args.cpu), env=run_env()).stdout
                         record(parse(out))
         if "bulk" in wanted:
             for kind in ("ed",):
@@ -169,7 +238,7 @@ def main():
                 record(parse(out))
                 if ref:
                     for which in ("awslc", "rustcrypto"):
-                        out = sh(pinned([ref, "bulk", which, "chacha"], args.cpu), env={**os.environ, "PKI": str(ART)}).stdout
+                        out = sh(pinned([ref, "bulk", which, "chacha"], args.cpu), env=run_env()).stdout
                         record(parse(out))
         if "memory" in wanted:
             for kind in KINDS:
@@ -179,7 +248,7 @@ def main():
                     units[f"goose_tls_{kind}_{k}"] = "bytes"
                 if ref:
                     for which in ("awslc", "rustcrypto"):
-                        out = sh(pinned([ref, "mem", which, kind], args.cpu), env={**os.environ, "PKI": str(ART)}).stdout
+                        out = sh(pinned([ref, "mem", which, kind], args.cpu), env=run_env()).stdout
                         record(parse(out))
     if "prims" in wanted and shutil.which("openssl"):
         for name, (a, unit) in openssl_speed().items():
@@ -197,10 +266,12 @@ def main():
         "pinning": {"tool": "taskset", "cpu": args.cpu, "rounds": args.rounds, "interleaved": True},
         "compilers": {"goose": version_of(["goose", "--version"]), "c": version_of(["cc", "--version"]), "rustc": version_of(["rustc", "--version"]),
                       "openssl": version_of(["openssl", "version"])},
+        "build": build_info,
         "references": lock_versions(),
         "metrics": {k: {**v, "unit": units.get(k, "")} for k, v in summarise(samples).items()},
     }
-    out = HERE / "results" / f"{today}-v{version}.json"
+    suffix = "" if args.build == "baseline" else "-native"
+    out = HERE / "results" / f"{today}-v{version}{suffix}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(result, indent=2) + "\n")
     width = max((len(k) for k in samples), default=10)
