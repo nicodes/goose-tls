@@ -201,6 +201,16 @@
     "unexplained": 0,
     "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
   },
+  "chacha_core4": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
+  },
+  "chacha_qr4": {
+    "cmov": 0,
+    "unexplained": 0,
+    "why": "No branch or conditional move depends on data in this function: its only branches are loop back-edges, bounds-check aborts and loop guards on constants, and the audit holds it to exactly the counts below (zero where a target is not listed)."
+  },
   "chacha_le32": {
     "cmov": 0,
     "unexplained": 0,

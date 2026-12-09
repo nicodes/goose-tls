@@ -64,6 +64,28 @@ fn core(s: const u32[16]&) -> u32[16] {
     return [x0 + s[0], x1 + s[1], x2 + s[2], x3 + s[3], x4 + s[4], x5 + s[5], x6 + s[6], x7 + s[7], x8 + s[8], x9 + s[9], x10 + s[10], x11 + s[11], x12 + s[12], x13 + s[13], x14 + s[14], x15 + s[15]];
 }
 
+// Four keystream blocks at once (counters c, c+1, c+2, c+3) with the sixteen state words kept as arrays of four
+// lanes, so the C compiler can run each add, xor and rotate on a whole vector. Word i of block l is at v[4 * i + l].
+inline fn qr4(v: u32[64]&, a: i64, b: i64, c: i64, d: i64) {
+    for l in 4 { v[4 * a + l] += v[4 * b + l]; v[4 * d + l] ^= v[4 * a + l]; v[4 * d + l] = (v[4 * d + l] << 16) | (v[4 * d + l] >> 16); }
+    for l in 4 { v[4 * c + l] += v[4 * d + l]; v[4 * b + l] ^= v[4 * c + l]; v[4 * b + l] = (v[4 * b + l] << 12) | (v[4 * b + l] >> 20); }
+    for l in 4 { v[4 * a + l] += v[4 * b + l]; v[4 * d + l] ^= v[4 * a + l]; v[4 * d + l] = (v[4 * d + l] << 8) | (v[4 * d + l] >> 24); }
+    for l in 4 { v[4 * c + l] += v[4 * d + l]; v[4 * b + l] ^= v[4 * c + l]; v[4 * b + l] = (v[4 * b + l] << 7) | (v[4 * b + l] >> 25); }
+}
+
+fn core4(s: const u32[16]&) -> u32[64] {
+    var v: u32[64] = [0; 64];
+    for i in 16 { for l in 4 { v[4 * i + l] = s[i]; } }
+    for l in 4 { v[48 + l] = s[12] + l as u32; }
+    for r in 10 {
+        qr4(v, 0, 4, 8, 12); qr4(v, 1, 5, 9, 13); qr4(v, 2, 6, 10, 14); qr4(v, 3, 7, 11, 15);
+        qr4(v, 0, 5, 10, 15); qr4(v, 1, 6, 11, 12); qr4(v, 2, 7, 8, 13); qr4(v, 3, 4, 9, 14);
+    }
+    for i in 16 { for l in 4 { v[4 * i + l] += s[i]; } }
+    for l in 4 { v[48 + l] += l as u32; }
+    return v;
+}
+
 fn block_bytes(key: const u8[:], counter: u32, nonce: const u8[:]) -> u8[64] {
     var s = setup(key, nonce);
     s[12] = counter;
@@ -83,6 +105,19 @@ fn xor(key: const u8[:], counter: u32, nonce: const u8[:], inp: const u8[:], out
     s[12] = counter;
     var off = 0;
     let n = inp.len;
+    while off + 256 <= n {
+        let v = core4(s);
+        for l in 4 {
+            for i in 16 {
+                let w = le32(inp, off + 64 * l + 4 * i) ^ v[4 * i + l];
+                let o = off + 64 * l + 4 * i;
+                out[o] = w as! u8; out[o + 1] = (w >> 8) as! u8;
+                out[o + 2] = (w >> 16) as! u8; out[o + 3] = (w >> 24) as! u8;
+            }
+        }
+        s[12] += 4;
+        off += 256;
+    }
     while off + 64 <= n {
         let x = core(s);
         for i in 16 {

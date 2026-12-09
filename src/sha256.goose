@@ -25,6 +25,13 @@ fn init() -> State {
     };
 }
 
+// One round: kw is the round constant plus the schedule word; d and h are the two variables it updates.
+inline fn round(a: u32, b: u32, c: u32, d: u32&, e: u32, f: u32, g: u32, h: u32&, kw: u32) {
+    let t1 = h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + kw;
+    d += t1;
+    h = t1 + (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+}
+
 fn compress(h: u32[8]&, p: const u8[:], off: i64) {
     var w: u32[64] = [0; 64];
     for i in 16 {
@@ -40,14 +47,17 @@ fn compress(h: u32[8]&, p: const u8[:], off: i64) {
     }
     var a = h[0]; var b = h[1]; var c = h[2]; var d = h[3];
     var e = h[4]; var f = h[5]; var g = h[6]; var hh = h[7];
-    for i in 64 {
-        let s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-        let ch = (e & f) ^ (~e & g);
-        let t1 = hh + s1 + ch + K[i] + w[i];
-        let s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-        let maj = (a & b) ^ (a & c) ^ (b & c);
-        let t2 = s0 + maj;
-        hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+    // Eight rounds per pass with the variables renamed instead of shifted, so no register moves are needed.
+    for j in 8 {
+        let i = j * 8;
+        round(a, b, c, d, e, f, g, hh, K[i] + w[i]);
+        round(hh, a, b, c, d, e, f, g, K[i + 1] + w[i + 1]);
+        round(g, hh, a, b, c, d, e, f, K[i + 2] + w[i + 2]);
+        round(f, g, hh, a, b, c, d, e, K[i + 3] + w[i + 3]);
+        round(e, f, g, hh, a, b, c, d, K[i + 4] + w[i + 4]);
+        round(d, e, f, g, hh, a, b, c, K[i + 5] + w[i + 5]);
+        round(c, d, e, f, g, hh, a, b, K[i + 6] + w[i + 6]);
+        round(b, c, d, e, f, g, hh, a, K[i + 7] + w[i + 7]);
     }
     h[0] += a; h[1] += b; h[2] += c; h[3] += d;
     h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
